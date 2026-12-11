@@ -125,6 +125,9 @@ public partial class MainViewModel
 
     private void InitializeUpdateCheck()
     {
+        if (ShellPaths.IsDesktopSmoke || Program.SafeMode)
+            return;
+
         _updateCheckCts = new CancellationTokenSource();
         var token = _updateCheckCts.Token;
         _ = Task.Run(async () =>

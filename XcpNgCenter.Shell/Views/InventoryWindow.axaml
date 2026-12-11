@@ -1,0 +1,75 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:XcpNgCenter.Shell.ViewModels"
+        x:Class="XcpNgCenter.Shell.Views.InventoryWindow"
+        x:Name="Dialog" x:DataType="vm:InventoryViewModel"
+        Title="{Binding Heading}" Width="780" Height="630" MinWidth="500" MinHeight="430"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource Brush.BgDeep}">
+  <Grid Margin="24" RowDefinitions="Auto,*,Auto" RowSpacing="14">
+    <StackPanel Spacing="8">
+      <TextBlock Text="{Binding Heading}" FontSize="22" FontWeight="SemiBold" />
+      <TextBlock Text="{Binding Help}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsEnabled="{Binding !Running}">
+        <TextBox x:Name="Filter" PlaceholderText="Search by name, type or status" Text="{Binding Query}" />
+        <Button Grid.Column="1" Classes="ghost" Content="Refresh" Command="{Binding RefreshCommand}" />
+      </Grid>
+      <DockPanel LastChildFill="False">
+        <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" VerticalAlignment="Center" />
+        <CheckBox IsVisible="{Binding !Bulk}" Content="Favorites only" IsChecked="{Binding OnlyFavorites}" />
+        <CheckBox IsVisible="{Binding Health}" Margin="14,0,0,0" Content="Needs review" IsChecked="{Binding OnlyIssues}" />
+      </DockPanel>
+    </StackPanel>
+    <Panel Grid.Row="1">
+      <ListBox ItemsSource="{Binding Rows}" SelectedItem="{Binding Current}" Background="{DynamicResource Brush.BgPanel}"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled" DoubleTapped="OnDoubleTapped">
+        <ListBox.Styles>
+          <Style Selector="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch" /></Style>
+          <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Brush.BgHover}" />
+          </Style>
+        </ListBox.Styles>
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:InventoryRow">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="4,6">
+              <CheckBox IsVisible="{Binding Bulk}" IsChecked="{Binding Selected}" VerticalAlignment="Center"
+                        IsEnabled="{Binding !#Dialog.((vm:InventoryViewModel)DataContext).Running}" />
+              <StackPanel Grid.Column="1" Spacing="3">
+                <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <TextBlock FontSize="12" Foreground="{DynamicResource Brush.TextMuted}" TextTrimming="CharacterEllipsis">
+                  <Run Text="{Binding Kind}" /> · <Run Text="{Binding Scope}" /> · <Run Text="{Binding Summary}" />
+                </TextBlock>
+                <TextBlock Text="{Binding Outcome}" IsVisible="{Binding Outcome.Length}" TextWrapping="Wrap" />
+                <ProgressBar Height="5" IsVisible="{Binding HasUsage}" Value="{Binding Usage}" />
+              </StackPanel>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                <TextBlock IsVisible="{Binding NeedsAttention}" VerticalAlignment="Center"
+                           Text="Review" FontWeight="SemiBold" />
+                <Button Classes="ghost" FontSize="19" Content="{Binding Star}" IsVisible="{Binding CanFavorite}"
+                        ToolTip.Tip="Toggle favorite" CommandParameter="{Binding}"
+                        Command="{Binding #Dialog.((vm:InventoryViewModel)DataContext).FavoriteCommand}" />
+              </StackPanel>
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock Text="{Binding EmptyMessage}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                 TextWrapping="Wrap" Margin="16" IsHitTestVisible="False" />
+    </Panel>
+    <StackPanel Grid.Row="2" Spacing="8">
+      <ProgressBar IsVisible="{Binding Running}" Maximum="{Binding Total}" Value="{Binding Completed}" Height="6" />
+      <TextBlock Text="{Binding Status}" IsVisible="{Binding Status.Length}" TextWrapping="Wrap" />
+      <WrapPanel IsVisible="{Binding Bulk}" IsEnabled="{Binding !Running}">
+        <ComboBox ItemsSource="{Binding Operations}" SelectedIndex="{Binding OperationIndex}" MinWidth="140" />
+        <TextBlock Margin="14,0" VerticalAlignment="Center" Text="{Binding SelectedCount, StringFormat='{}{0} selected'}" />
+        <Button Classes="ghost" Content="Clear selection" Command="{Binding ClearSelectionCommand}" />
+      </WrapPanel>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+        <Button Classes="ghost" Content="Close" IsCancel="True" IsVisible="{Binding !Running}" Click="OnClose" />
+        <Button Classes="cta" Content="Open" IsDefault="True" IsVisible="{Binding !Bulk}" Command="{Binding OpenCommand}" />
+        <Button Classes="ghost" Content="Stop after current" IsVisible="{Binding Running}" Command="{Binding StopCommand}" />
+        <Button Classes="cta" Content="Review actions…" IsVisible="{Binding Bulk}" IsEnabled="{Binding !Running}"
+                Command="{Binding ApplyCommand}" />
+      </StackPanel>
+    </StackPanel>
+  </Grid>
+</Window>

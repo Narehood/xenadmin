@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -17,6 +15,7 @@ public partial class App : Application
 
     public override void Initialize()
     {
+        Program.Startup.Trace("application-resources");
         AvaloniaXamlLoader.Load(this);
         _themeManager = new ShellThemeManager(this, ShellBootstrap.AppSettings);
     }
@@ -25,21 +24,22 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            // Prevent "last window closed" from exiting while we swap splash → main.
+            // That race shows the splash, then immediately quits with no error dialog.
+            desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
             desktop.Exit += (_, _) =>
             {
                 _themeManager?.Dispose();
                 ShellBootstrap.AppSettings.Dispose();
             };
-            // Prevent "last window closed" from exiting while we swap splash → main.
-            // That race shows the splash, then immediately quits with no error dialog.
-            desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
             var splash = new SplashWindow();
             desktop.MainWindow = splash;
             splash.Show();
-            TryAppendStartupTrace("splash-shown");
+            Program.Startup.Trace("splash-shown");
 
-            Dispatcher.UIThread.Post(() => StartAfterSplashPaint(desktop, splash), DispatcherPriority.Loaded);
+            Dispatcher.UIThread.Post(() => StartAfterSplashPaint(desktop, splash), DispatcherPriority.Background);
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -49,71 +49,49 @@ public partial class App : Application
         IClassicDesktopStyleApplicationLifetime desktop,
         SplashWindow splash)
     {
-        var visibleFor = Stopwatch.StartNew();
-
         try
         {
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
-            await Task.Yield();
-            TryAppendStartupTrace("bootstrap-begin");
+            Program.Startup.Trace("bootstrap-begin");
 
             ShellBootstrap.Initialize();
-            TryAppendStartupTrace("bootstrap-done");
+            Program.Startup.Trace("bootstrap-done");
 
-            var viewModel = new MainViewModel();
-            TryAppendStartupTrace("viewmodel-created");
+            if (Program.SafeMode)
+                Program.Startup.Trace("safe-mode");
+            var viewModel = await MainViewModel.CreateAsync(ShellBootstrap.AppSettings);
+            Program.Startup.Trace("viewmodel-created");
 
+            desktop.Exit += (_, _) => viewModel.Dispose();
             var main = new MainWindow { DataContext = viewModel };
-            desktop.ShutdownRequested += (_, _) =>
-            {
-                try { viewModel.Dispose(); }
-                catch { /* best-effort */ }
-            };
-            TryAppendStartupTrace("mainwindow-created");
+            Program.Startup.Trace("mainwindow-created");
 
-            const int minimumVisibleMs = 1800;
-            var remaining = minimumVisibleMs - (int)visibleFor.ElapsedMilliseconds;
-            if (remaining > 0)
-                await Task.Delay(remaining);
-
+            // Assign the owner and close policy before Show can dispatch input.
+            // Closing the main window during first layout must still exit.
             desktop.MainWindow = main;
+            desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
             main.Show();
             main.Activate();
-            TryAppendStartupTrace("mainwindow-shown");
+            Program.Startup.Trace("mainwindow-shown");
 
-            // Wait until the main window has completed its first layout pass before
-            // dismissing the splash — otherwise OnLastWindowClose can quit the process.
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-            await Task.Yield();
-
-            try
-            {
-                splash.Hide();
-                splash.Close();
-            }
-            catch (Exception ex)
-            {
-                TryAppendStartupTrace("splash-close-error: " + ex.Message);
-            }
-
-            desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
-            TryAppendStartupTrace("shutdown-mode-mainwindow");
+            splash.Close();
+            if (!main.IsVisible)
+                return;
 
             viewModel.StartPostWindowStartup();
-            TryAppendStartupTrace("post-window-startup");
+            await ShellUpdateInstaller.ConfirmDesktopReadyAsync();
+            Program.Startup.MarkReady();
         }
         catch (Exception ex)
         {
-            TryWriteStartupCrashLog(ex);
-            TryAppendStartupTrace("fatal: " + ex.GetType().Name + ": " + ex.Message);
-            try { splash.Hide(); splash.Close(); }
-            catch { /* best-effort */ }
-
-            var details =
-                "XCP-ng Center failed to start.\n\n" +
-                ex.GetType().Name + ": " + ex.Message + "\n\n" +
-                "If this followed an in-app update, delete the install folder and re-extract the latest release zip.\n\n" +
-                "Log:\n" + GetStartupCrashLogPath();
+            var details = Program.Startup.RecordFailure(ex);
+            desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            if (ShellPaths.IsDesktopSmoke || ShellUpdateInstaller.VerifyingRestart)
+            {
+                Console.Error.WriteLine(details);
+                desktop.Shutdown(1);
+                return;
+            }
 
             try
             {
@@ -123,67 +101,27 @@ public partial class App : Application
                     Width = 560,
                     Height = 340,
                     WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                    CanResize = true,
                     Content = new ScrollViewer
                     {
                         Content = new TextBlock
                         {
-                            Text = details + "\n\n" + ex,
+                            Text = details,
                             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
                             Margin = new Thickness(16)
                         }
                     }
                 };
+                desktop.MainWindow?.Hide();
+                splash.Hide();
                 desktop.MainWindow = dialog;
-                desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
+                dialog.Closed += (_, _) => desktop.Shutdown(1);
                 dialog.Show();
             }
             catch
             {
+                StartupDiagnostics.ReportWithoutDesktop(details);
                 desktop.Shutdown(1);
             }
-        }
-    }
-
-    private static string GetStartupLogDirectory() =>
-        Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "XCP-ng",
-            "XCP-ng Center Shell");
-
-    private static string GetStartupCrashLogPath() =>
-        Path.Combine(GetStartupLogDirectory(), "startup-crash.log");
-
-    private static string GetStartupTracePath() =>
-        Path.Combine(GetStartupLogDirectory(), "startup-trace.log");
-
-    private static void TryWriteStartupCrashLog(Exception ex)
-    {
-        try
-        {
-            Directory.CreateDirectory(GetStartupLogDirectory());
-            File.WriteAllText(
-                GetStartupCrashLogPath(),
-                DateTimeOffset.Now.ToString("u") + Environment.NewLine + ex);
-        }
-        catch
-        {
-            // Best-effort diagnostics.
-        }
-    }
-
-    private static void TryAppendStartupTrace(string step)
-    {
-        try
-        {
-            Directory.CreateDirectory(GetStartupLogDirectory());
-            File.AppendAllText(
-                GetStartupTracePath(),
-                DateTimeOffset.Now.ToString("u") + "  " + step + Environment.NewLine);
-        }
-        catch
-        {
-            // Best-effort diagnostics.
         }
     }
 }

@@ -43,6 +43,29 @@ public sealed class ShellAppSettings : IDisposable
 
     public event Action? Changed;
 
+    internal bool IsFavorite(string key)
+    {
+        lock (_gate) return _state.Favorites?.Contains(key) == true;
+    }
+
+    internal void SetFavorite(string key, bool favorite)
+    {
+        lock (_gate)
+        {
+            var keys = _state.Favorites ??= [];
+            if (keys.Contains(key) == favorite) return;
+            if (favorite) keys.Add(key);
+            else keys.Remove(key);
+            try { AtomicJsonFile.Write(_path, JsonSerializer.Serialize(_state, new JsonSerializerOptions { WriteIndented = true })); }
+            catch
+            {
+                if (favorite) keys.Remove(key);
+                else keys.Add(key);
+                throw;
+            }
+        }
+    }
+
     public ShellThemeMode ThemeMode
     {
         get
@@ -595,6 +618,9 @@ public sealed class ShellAppSettings : IDisposable
 
     private sealed class State
     {
+        [JsonPropertyName("favorites")]
+        public HashSet<string>? Favorites { get; set; }
+
         [JsonPropertyName("themeMode")]
         public int ThemeMode { get; set; } = (int)ShellThemeMode.Dark;
 

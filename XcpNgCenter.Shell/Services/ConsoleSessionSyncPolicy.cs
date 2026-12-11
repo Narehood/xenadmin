@@ -8,6 +8,9 @@ namespace XcpNgCenter.Shell.Services;
 /// </summary>
 public static class ConsoleSessionSyncPolicy
 {
+    // Selecting a VM for storage, graphs or bulk actions must not open a console tunnel.
+    public static bool ViewerActive(int detailTab, bool poppedOut) => detailTab == 3 || poppedOut;
+
     public static string SessionKey(string hostname, string opaqueRef, string location, long domainId)
         => $"{hostname}|{opaqueRef}|{location}|{domainId}";
 

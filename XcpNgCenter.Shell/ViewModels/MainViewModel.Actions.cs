@@ -1293,6 +1293,8 @@ public partial class MainViewModel
             {
                 _consolePopOut = null;
                 IsConsolePoppedOut = false;
+                if (!ConsoleSessionSyncPolicy.ViewerActive(SelectedDetailTabIndex, false))
+                    SyncLiveConsole(null);
                 OnPropertyChanged(nameof(ShowEmbeddedConsole));
                 OnPropertyChanged(nameof(ShowConsoleReattach));
             }
@@ -1307,6 +1309,7 @@ public partial class MainViewModel
     [RelayCommand]
     private void ReattachConsole()
     {
+        SelectedDetailTabIndex = 3;
         CloseConsolePopOut();
     }
 
@@ -1314,7 +1317,7 @@ public partial class MainViewModel
     private void ToggleConsoleDock()
     {
         if (IsConsolePoppedOut)
-            CloseConsolePopOut();
+            ReattachConsole();
         else
             PopOutConsole();
     }

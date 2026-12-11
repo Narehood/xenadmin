@@ -239,6 +239,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private bool _suppressSelectionClear;
     private bool _restoreSelectionQueued;
     private string? _activeConsoleKey;
+    private bool _activeControlDomain;
     private readonly ConsoleRetryScheduler _guestConsoleRetry = new(action => Dispatcher.UIThread.Post(action));
 
     /// <summary>Raised around infrastructure tree rebuilds/selection restores so the view can keep scroll position.</summary>
@@ -250,7 +251,32 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
     }
 
+    internal static async Task<MainViewModel> CreateAsync(ShellAppSettings settings)
+    {
+        var store = new SavedServerStore();
+        // Waiting for another instance's credential file lock must not stall the splash dispatcher.
+        var profile = await Task.Run(() => LoadProfile(store, settings));
+        return new MainViewModel(store, settings, profile);
+    }
+
+    private sealed record Profile(MainPasswordVault Vault, IReadOnlyList<SavedServerEntry> Servers, string? Warning);
+
+    private static Profile LoadProfile(SavedServerStore store, ShellAppSettings settings)
+    {
+        var vault = new MainPasswordVault(store, settings);
+        if (vault.LoadFailed)
+            return new(vault, [], null);
+        if (settings.RememberSavedServers)
+            return new(vault, store.Load(), null);
+        try { vault.Save([]); }
+        catch (Exception ex) { return new(vault, [], "Saved credentials were not written: " + ex.Message); }
+        return new(vault, [], null);
+    }
+
     internal MainViewModel(SavedServerStore savedServerStore, ShellAppSettings appSettings)
+        : this(savedServerStore, appSettings, LoadProfile(savedServerStore, appSettings)) { }
+
+    private MainViewModel(SavedServerStore savedServerStore, ShellAppSettings appSettings, Profile profile)
     {
         _savedServerStore = savedServerStore;
         _appSettings = appSettings;
@@ -263,8 +289,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         Servers.CollectionChanged += (_, _) => HasServers = Servers.Count > 0;
         SavedServers.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasSavedServers));
         _consoleSession.StateChanged += OnConsoleSessionStateChanged;
-        _credentialVault = new MainPasswordVault(_savedServerStore, _appSettings);
-        LoadSavedServers();
+        _credentialVault = profile.Vault;
+        foreach (var entry in profile.Servers)
+            SavedServers.Add(entry);
+        if (profile.Warning != null)
+            StatusMessage = profile.Warning;
         RefreshTrustUi();
         InitializeActionHistoryUi();
         InitializeAlertsAndGraphsUi();
@@ -291,6 +320,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 ActionStatusMessage = ShellUpdateInstaller.StartupStatusMessage;
         }
 
+        if (Program.SafeMode)
+        {
+            StatusMessage = "Safe mode · Software rendering. Automatic connections and update checks are paused.";
+            return;
+        }
         _ = UnlockMainPasswordThenAutoReconnectAsync();
     }
 
@@ -585,6 +619,17 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private async Task UnlockMainPasswordThenAutoReconnectAsync()
     {
+        if (ShellBootstrap.CertificateStore.LoadError is { } error)
+        {
+            StatusMessage = error;
+            return;
+        }
+        if (_credentialVault.LoadFailed)
+        {
+            StatusMessage = "Saved credentials could not be read. Check access to saved-servers.json and restart. The file was left unchanged.";
+            return;
+        }
+
         if (RequiresMainPassword)
         {
             var unlocked = await PromptEnterMainPasswordAsync(
@@ -633,6 +678,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     partial void OnSelectedDetailTabIndexChanged(int value)
     {
+        if (ConsoleSessionSyncPolicy.ViewerActive(value, IsConsolePoppedOut))
+            RefreshConsoleProperties(SelectedInfraNode ?? _pinnedInfraNode);
+        else
+            SyncLiveConsole(null);
         if (_appSettings.RememberLastSelectedTab && value is >= 0 and <= 6)
             _appSettings.LastSelectedDetailTab = value;
     }
@@ -745,7 +794,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     private void QueueAutoReconnectSavedServers()
     {
-        if (!_appSettings.AutoReconnectSavedServers)
+        if (Program.SafeMode || !_appSettings.AutoReconnectSavedServers)
             return;
 
         var candidates = SavedServers
@@ -852,7 +901,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         ShellBootstrap.CertificateStore.Clear();
         RefreshTrustUi();
-        StatusMessage = "Trusted certificates cleared. Servers will be treated as first seen on their next connection.";
+        StatusMessage = ShellBootstrap.CertificateStore.LastSaveError is { } error
+            ? $"Certificates cleared for this session only. Could not save the change: {error}"
+            : "Trusted certificates cleared. Servers will be treated as first seen on their next connection.";
     }
 
     [RelayCommand(CanExecute = nameof(CanDisconnectSelected))]
@@ -1213,7 +1264,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         DetachAlertsForConnection(node.Connection);
         StopConsoleIfBoundTo(node);
 
-        if (_appSettings.AutoRetryLostConnections && node.Connection != null
+        if (!Program.SafeMode && _appSettings.AutoRetryLostConnections && node.Connection != null
             && ConnectionsManager.XenConnectionsContains(node.Connection))
         {
             // Leave the connection registered so XenConnection's reconnect timer can run.
@@ -1538,7 +1589,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         HasConsoleItems = ConsoleItems.Count > 0;
         ConsoleStatusMessage = summary.StatusMessage;
         ConsolePlaceholderMessage = summary.PlaceholderMessage;
-        SyncLiveConsole(summary.LiveTarget);
+        SyncLiveConsole(ConsoleSessionSyncPolicy.ViewerActive(SelectedDetailTabIndex, IsConsolePoppedOut)
+            ? summary.LiveTarget : null);
     }
 
     private void RefreshSnapshotProperties()
@@ -1546,6 +1598,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         SnapshotItems.Clear();
         SnapshotTypeOptions.Clear();
         SnapshotStatusMessage = string.Empty;
+        RefreshSchedule();
         CanManageSnapshots = SelectedVm is { is_a_template: false, is_a_snapshot: false, is_control_domain: false };
         if (!CanManageSnapshots)
         {
@@ -1648,8 +1701,16 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
         _guestConsoleRetry.Cancel();
         if (!sameTarget)
+        {
             CloseConsolePopOut();
+            if (!ConsoleSessionSyncPolicy.ViewerActive(SelectedDetailTabIndex, IsConsolePoppedOut))
+            {
+                SyncLiveConsole(null);
+                return;
+            }
+        }
 
+        _activeControlDomain = live.IsControlDomain;
         _activeConsoleKey = key;
         ConsoleBitmap = null;
         IsConsoleConnecting = true;
@@ -1661,7 +1722,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private void OnConsoleSessionStateChanged()
     {
         PasteConsoleTextCommand.NotifyCanExecuteChanged();
-        var bitmap = _consoleSession.Bitmap;
+        var bitmap = _consoleSession.IsConnected ? _consoleSession.Bitmap : null;
         if (!ReferenceEquals(ConsoleBitmap, bitmap))
             ConsoleBitmap = bitmap;
         else
@@ -1689,18 +1750,26 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     private void QueueGuestConsoleRetryIfDropped()
     {
-        if (_consoleSession.IsConnected || _consoleSession.IsConnecting || _activeConsoleKey == null)
+        if (_activeControlDomain || _consoleSession.IsConnected || _consoleSession.IsConnecting || _activeConsoleKey == null)
         {
             _guestConsoleRetry.Cancel();
             return;
         }
 
+        ConsoleViewerStatus = _consoleSession.StatusMessage + " Retrying the guest console…";
         _guestConsoleRetry.Schedule(() =>
         {
             if (_consoleSession.IsConnected || _consoleSession.IsConnecting || _activeConsoleKey == null)
                 return;
             RefreshConsoleProperties(SelectedInfraNode ?? _pinnedInfraNode);
         });
+    }
+
+    [RelayCommand]
+    private void ReconnectConsole()
+    {
+        SyncLiveConsole(null);
+        RefreshConsoleProperties(SelectedInfraNode ?? _pinnedInfraNode);
     }
 
     [RelayCommand]
