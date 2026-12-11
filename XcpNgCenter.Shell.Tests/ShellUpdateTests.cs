@@ -464,11 +464,18 @@ public sealed class ShellUpdateTests
         File.WriteAllText(Path.Combine(payload, "data.txt"), "new data");
         File.WriteAllText(Path.Combine(install, "data.txt"), "old data");
 
-        ShellUpdateInstaller.ApplyPayload(payload, install, backup);
+        File.WriteAllText(Path.Combine(install, "untouched.txt"), "local");
+        var restore = ShellUpdateInstaller.ApplyPayload(payload, install, backup);
 
         Assert.Equal("new data", File.ReadAllText(Path.Combine(install, "data.txt")));
         Assert.Equal("old data", File.ReadAllText(Path.Combine(backup, "data.txt")));
         Assert.Equal("new executable", File.ReadAllText(Path.Combine(install, executableName)));
+
+        restore();
+        Assert.Equal("old data", File.ReadAllText(Path.Combine(install, "data.txt")));
+        Assert.Equal("local", File.ReadAllText(Path.Combine(install, "untouched.txt")));
+        Assert.False(File.Exists(Path.Combine(install, executableName)));
+        Assert.False(File.Exists(Path.Combine(install, "XcpNgCenter.Shell.dll")));
     }
 
     [Fact]

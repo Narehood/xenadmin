@@ -8,6 +8,10 @@ namespace XcpNgCenter.Shell;
 
 internal static class Program
 {
+    internal static StartupDiagnostics Startup { get; } = new(ShellPaths.GetLogRoot);
+
+    internal static bool SafeMode { get; private set; }
+
     [STAThread]
     public static void Main(string[] args)
     {
@@ -38,11 +42,34 @@ internal static class Program
             return;
         }
 
-        args = ShellUpdateInstaller.PrepareApplicationStartup(args);
-        // XenModel's snapshot action references System.Drawing.Common for an optional
-        // console thumbnail. The shell supplies no thumbnail, so all snapshot modes stay GDI-free.
-        Environment.ExitCode = RunDesktop(args, applicationArgs =>
-            BuildAvaloniaApp().StartWithClassicDesktopLifetime(applicationArgs), Console.Error);
+        // Helper modes above must remain headless, including on invalid input.
+        SafeMode = args.Contains("--safe-mode", StringComparer.Ordinal);
+        args = args.Where(arg => arg != "--safe-mode").ToArray();
+        if (args is ["--desktop-smoke"])
+        {
+            ShellPaths.UseTemporaryProfile();
+            args = [];
+        }
+        Environment.ExitCode = StartApplication(args, Startup, applicationArgs =>
+            BuildAvaloniaApp().StartWithClassicDesktopLifetime(applicationArgs),
+            ShellUpdateInstaller.VerifyingRestart ? Console.Error.WriteLine : StartupDiagnostics.ReportWithoutDesktop);
+    }
+
+    internal static int StartApplication(string[] args, StartupDiagnostics startup,
+        Func<string[], int> startDesktop, Action<string> reportFailure)
+    {
+        try
+        {
+            startup.Trace("process-start");
+            args = ShellUpdateInstaller.PrepareApplicationStartup(args);
+            startup.Trace("desktop-initializing");
+            return RunDesktop(args, startDesktop, Console.Error);
+        }
+        catch (Exception error) when (!startup.Ready)
+        {
+            reportFailure(startup.RecordFailure(error));
+            return 1;
+        }
     }
 
     internal static int RunDesktop(string[] args, Func<string[], int> startDesktop, TextWriter errors,
@@ -71,7 +98,15 @@ internal static class Program
     }
 
     public static AppBuilder BuildAvaloniaApp()
-        => AppBuilder.Configure<App>()
-            .UsePlatformDetect()
-            .LogToTrace(level: LogEventLevel.Warning);
+    {
+        var builder = AppBuilder.Configure<App>().UsePlatformDetect();
+        if (SafeMode)
+        {
+            if (OperatingSystem.IsWindows())
+                builder.With(new Win32PlatformOptions { RenderingMode = [Win32RenderingMode.Software] });
+            else if (OperatingSystem.IsLinux())
+                builder.With(new X11PlatformOptions { RenderingMode = [X11RenderingMode.Software] });
+        }
+        return builder.LogToTrace(level: LogEventLevel.Warning);
+    }
 }

@@ -6,99 +6,102 @@
         Title="{Binding Title}"
         Width="520"
         SizeToContent="Height"
-        CanResize="False"
+        MinWidth="480" MinHeight="300"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource Brush.BgPanel}"
         TransparencyLevelHint="None">
 
   <Border Padding="28" Background="{DynamicResource Brush.BgPanel}">
-    <StackPanel Spacing="16">
-      <TextBlock Text="{Binding Title}"
-                 FontSize="22"
-                 FontWeight="SemiBold"
-                 Foreground="{DynamicResource Brush.TextPrimary}" />
+    <Grid RowDefinitions="*,Auto" RowSpacing="16">
+      <ScrollViewer MaxHeight="460" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="16">
+          <TextBlock Text="{Binding Title}" TextWrapping="Wrap"
+                     FontSize="22"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource Brush.TextPrimary}" />
 
-      <TextBlock Text="{Binding Summary}"
-                 TextWrapping="Wrap"
-                 FontSize="14"
-                 Foreground="{DynamicResource Brush.TextMuted}" />
+          <TextBlock Text="{Binding Summary}"
+                     TextWrapping="Wrap"
+                     FontSize="14"
+                     Foreground="{DynamicResource Brush.TextMuted}" />
 
-      <Border Background="{DynamicResource Brush.BgPanel}"
-              BorderBrush="{DynamicResource Brush.StrokeSubtle}"
-              BorderThickness="1"
-              CornerRadius="8"
-              Padding="14">
-        <StackPanel Spacing="8">
-          <Grid ColumnDefinitions="110,*">
-            <TextBlock Text="Host"
-                       Foreground="{DynamicResource Brush.TextMuted}"
-                       FontSize="12" />
-            <TextBlock Grid.Column="1"
-                       Text="{Binding Hostname}"
-                       TextWrapping="Wrap"
-                       FontSize="13"
-                       Foreground="{DynamicResource Brush.TextPrimary}" />
-          </Grid>
-          <Grid ColumnDefinitions="110,*">
-            <TextBlock Text="Subject"
-                       Foreground="{DynamicResource Brush.TextMuted}"
-                       FontSize="12" />
-            <TextBlock Grid.Column="1"
-                       Text="{Binding Subject}"
-                       TextWrapping="Wrap"
-                       FontSize="13"
-                       Foreground="{DynamicResource Brush.TextPrimary}" />
-          </Grid>
-          <Grid ColumnDefinitions="110,*">
-            <TextBlock Text="Issuer"
-                       Foreground="{DynamicResource Brush.TextMuted}"
-                       FontSize="12" />
-            <TextBlock Grid.Column="1"
-                       Text="{Binding Issuer}"
-                       TextWrapping="Wrap"
-                       FontSize="13"
-                       Foreground="{DynamicResource Brush.TextPrimary}" />
-          </Grid>
-          <Grid ColumnDefinitions="110,*">
-            <TextBlock Text="Valid"
-                       Foreground="{DynamicResource Brush.TextMuted}"
-                       FontSize="12" />
-            <TextBlock Grid.Column="1"
-                       Text="{Binding ValidityRange}"
-                       FontSize="13"
-                       Foreground="{DynamicResource Brush.TextPrimary}" />
-          </Grid>
-          <Grid ColumnDefinitions="110,*" IsVisible="{Binding HasPreviousPin}">
-            <TextBlock Text="Previous pin"
-                       Foreground="{DynamicResource Brush.TextMuted}"
-                       FontSize="12" />
-            <TextBlock Grid.Column="1"
-                       Text="{Binding PreviousFingerprint}"
-                       TextWrapping="Wrap"
-                       FontFamily="Consolas,Cascadia Mono,monospace"
-                       FontSize="12"
-                       Foreground="{DynamicResource Brush.Danger}" />
-          </Grid>
-          <Grid ColumnDefinitions="110,*">
-            <TextBlock Text="Fingerprint"
-                       Foreground="{DynamicResource Brush.TextMuted}"
-                       FontSize="12" />
-            <TextBlock Grid.Column="1"
-                       Text="{Binding Fingerprint}"
-                       TextWrapping="Wrap"
-                       FontFamily="Consolas,Cascadia Mono,monospace"
-                       FontSize="12"
-                       Foreground="{DynamicResource Brush.AccentText}" />
-          </Grid>
+          <Border Background="{DynamicResource Brush.BgPanel}"
+                  BorderBrush="{DynamicResource Brush.StrokeSubtle}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="14">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="110,*">
+                <TextBlock Text="Host"
+                           Foreground="{DynamicResource Brush.TextMuted}"
+                           FontSize="12" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding Hostname}"
+                           TextWrapping="Wrap"
+                           FontSize="13"
+                           Foreground="{DynamicResource Brush.TextPrimary}" />
+              </Grid>
+              <Grid ColumnDefinitions="110,*">
+                <TextBlock Text="Subject"
+                           Foreground="{DynamicResource Brush.TextMuted}"
+                           FontSize="12" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding Subject}"
+                           TextWrapping="Wrap"
+                           FontSize="13"
+                           Foreground="{DynamicResource Brush.TextPrimary}" />
+              </Grid>
+              <Grid ColumnDefinitions="110,*">
+                <TextBlock Text="Issuer"
+                           Foreground="{DynamicResource Brush.TextMuted}"
+                           FontSize="12" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding Issuer}"
+                           TextWrapping="Wrap"
+                           FontSize="13"
+                           Foreground="{DynamicResource Brush.TextPrimary}" />
+              </Grid>
+              <Grid ColumnDefinitions="110,*">
+                <TextBlock Text="Valid"
+                           Foreground="{DynamicResource Brush.TextMuted}"
+                           FontSize="12" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding ValidityRange}" TextWrapping="Wrap"
+                           FontSize="13"
+                           Foreground="{DynamicResource Brush.TextPrimary}" />
+              </Grid>
+              <Grid ColumnDefinitions="110,*" IsVisible="{Binding HasPreviousPin}">
+                <TextBlock Text="Previous pin"
+                           Foreground="{DynamicResource Brush.TextMuted}"
+                           FontSize="12" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding PreviousFingerprint}"
+                           TextWrapping="Wrap"
+                           FontFamily="Consolas,Cascadia Mono,monospace"
+                           FontSize="12"
+                           Foreground="{DynamicResource Brush.Danger}" />
+              </Grid>
+              <Grid ColumnDefinitions="110,*">
+                <TextBlock Text="Fingerprint"
+                           Foreground="{DynamicResource Brush.TextMuted}"
+                           FontSize="12" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding Fingerprint}"
+                           TextWrapping="Wrap"
+                           FontFamily="Consolas,Cascadia Mono,monospace"
+                           FontSize="12"
+                           Foreground="{DynamicResource Brush.AccentText}" />
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <TextBlock Text="Only trust this certificate if you expected this host and fingerprint."
+                     TextWrapping="Wrap"
+                     FontSize="12"
+                     Foreground="{DynamicResource Brush.TextMuted}" />
         </StackPanel>
-      </Border>
-
-      <TextBlock Text="Only trust this certificate if you expected this host and fingerprint."
-                 TextWrapping="Wrap"
-                 FontSize="12"
-                 Foreground="{DynamicResource Brush.TextMuted}" />
-
-      <StackPanel Orientation="Horizontal"
+      </ScrollViewer>
+      <StackPanel Grid.Row="1" Orientation="Horizontal"
                   HorizontalAlignment="Right"
                   Spacing="10"
                   Margin="0,8,0,0">
@@ -113,6 +116,6 @@
                 IsDefault="True"
                 Click="OnAcceptClick" />
       </StackPanel>
-    </StackPanel>
+    </Grid>
   </Border>
 </Window>

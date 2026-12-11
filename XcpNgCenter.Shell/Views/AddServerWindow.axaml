@@ -6,7 +6,7 @@
         Title="Add Server"
         Width="440"
         SizeToContent="Height"
-        CanResize="False"
+        MinWidth="440" MinHeight="300"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource Brush.BgDeep}">
   <Border Margin="16" Padding="20"
@@ -14,32 +14,36 @@
           BorderBrush="{DynamicResource Brush.StrokeSubtle}"
           BorderThickness="1"
           CornerRadius="10">
-    <StackPanel Spacing="12">
-      <TextBlock Text="Add Server / Pool" FontSize="20" FontWeight="SemiBold" />
-      <TextBlock Text="Connect another host or pool. Existing connections stay open."
-                 TextWrapping="Wrap"
-                 Foreground="{DynamicResource Brush.TextMuted}" />
-      <TextBox PlaceholderText="host.example or 10.0.0.5" Text="{Binding HostInput}" />
-      <TextBox PlaceholderText="Username" Text="{Binding Username}" />
-      <TextBox PlaceholderText="Password" Text="{Binding Password}" PasswordChar="•" />
-      <CheckBox IsChecked="{Binding RememberPassword}"
-                IsEnabled="{Binding CanPersistPasswords}"
-                Content="{Binding RememberPasswordLabel}" />
-      <TextBlock IsVisible="{Binding ShowPublicIpWarning}"
-                 Text="Public IP detected — prefer a VPN, tunnel, or private management path."
-                 TextWrapping="Wrap"
-                 Foreground="{DynamicResource Brush.AccentText}" />
-      <CheckBox IsVisible="{Binding ShowPublicIpWarning}"
-                IsChecked="{Binding AcknowledgePublicIp}"
-                Content="I understand the risk — connect anyway" />
-      <TextBlock Text="{Binding StatusMessage}"
-                 TextWrapping="Wrap"
-                 Foreground="{DynamicResource Brush.TextMuted}"
-                 IsVisible="{Binding StatusMessage.Length}" />
-      <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
+    <Grid RowDefinitions="*,Auto" RowSpacing="12">
+      <ScrollViewer MaxHeight="460" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Add Server / Pool" FontSize="20" FontWeight="SemiBold" />
+          <TextBlock Text="Connect another host or pool. Existing connections stay open."
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource Brush.TextMuted}" />
+          <TextBox PlaceholderText="host.example or 10.0.0.5" Text="{Binding HostInput}" />
+          <TextBox PlaceholderText="Username" Text="{Binding Username}" />
+          <TextBox PlaceholderText="Password" Text="{Binding Password}" PasswordChar="•" />
+          <CheckBox IsChecked="{Binding RememberPassword}"
+                    IsEnabled="{Binding CanPersistPasswords}"
+                    Content="{Binding RememberPasswordLabel}" />
+          <TextBlock IsVisible="{Binding ShowPublicIpWarning}"
+                     Text="Public IP detected — prefer a VPN, tunnel, or private management path."
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource Brush.AccentText}" />
+          <CheckBox IsVisible="{Binding ShowPublicIpWarning}"
+                    IsChecked="{Binding AcknowledgePublicIp}"
+                    Content="I understand the risk — connect anyway" />
+          <TextBlock Text="{Binding StatusMessage}"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource Brush.TextMuted}"
+                     IsVisible="{Binding StatusMessage.Length}" />
+        </StackPanel>
+      </ScrollViewer>
+      <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" Margin="0,8,0,0">
         <Button Classes="ghost" Content="Cancel" IsCancel="True" Click="OnCancelClick" />
         <Button Classes="cta" Content="Connect" IsDefault="True" Command="{Binding ConnectCommand}" />
       </StackPanel>
-    </StackPanel>
+    </Grid>
   </Border>
 </Window>

@@ -36,6 +36,7 @@ public sealed class MainPasswordVault : IDisposable
         : _settings.RequireMainPassword || _settings.GetMainPasswordHash() != null);
 
     public bool IsUnlocked => _session != null;
+    public bool LoadFailed => _loadError != null;
     public string? CleanupWarning { get; private set; }
 
     public bool VerifyPassword(string password)
