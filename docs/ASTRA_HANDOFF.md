@@ -1,8 +1,105 @@
 # Astra / Astro handoff
 
-Last updated: 2026-11-14 (local date). Initial review, remediation, and modernization follow-up.
+Last updated: 2026-12-11 (local date). Initial review, remediation, and modernization follow-up.
 
 ## Start here
+
+### Animated startup banner (2026-12-11)
+
+The Avalonia splash in `4ec4230d0` (Windows build `2026.12.11.4`) draws a clockwise
+orange highlight along the rounded border. `Starting...` shares the build
+number's accent brush, with three dots pulsing in sequence. Avalonia's
+compositor runs both animations during startup without adding a delay.
+
+The Windows desktop probe checks transparency, the animation's layout and
+the status text and color. All 27 desktop checks, 1,232 Release shell tests
+and 160 shared tests per target passed. During a simulated slow startup,
+18 frames in normal mode over a dark background and 18 in software safe mode
+over a light background showed both animations. All 144 corner samples
+matched the background. The build is unsigned. Linux and desktops without
+window transparency remain untested.
+
+### Splash window corners (2026-12-11)
+
+The Avalonia splash now requests a transparent native window and omits the
+shadow that extended beyond the rounded border. On systems without window
+transparency it falls back to the theme's panel color. On Windows, all four
+outside corner pixels were black in `2026.12.11.2`. In `2026.12.11.3` all
+four matched the light background in normal and software-rendered safe mode.
+The Release shell suite passed 1,232 tests and both shared targets passed
+160 tests each. Linux and non-composited desktops were not tested.
+
+### Desktop reliability and operations (2026-12-11)
+
+The review began with `development` and `beta` at `30f8bb0f1`. Commit
+`bd8045bb3` covers inventory and console performance, `c9a8ffa5a` adds
+startup and update checks, and `f9696086c` connects them to the desktop
+and adds the inventory actions and UI tests. See the
+[desktop guide](desktop-workflows.md) for workflow details.
+
+- Load the saved credential profile away from the UI dispatcher. Use
+  `--safe-mode` for software rendering without startup connections,
+  automatic server retries or background update checks. Settings →
+  Diagnostics shows recent launches, runtime versions and a redacted
+  export. On Windows it can compare binaries with a trusted same-version ZIP.
+- The original user's restart helper waits for a per-launch readiness signal.
+  The verified installer keeps its in-memory list of replaced files and
+  backups until the decision arrives. Failed startup triggers restoration
+  before relaunching the prior build. Missing confirmation retains the backup
+  without replacing files under an unconfirmed process.
+- Ctrl+K, favorites, health and bulk VM actions use the shell's current
+  inventory. Bulk operations are sequential, confirmed and revalidated.
+  Snapshot scheduling uses the pool's VMSS implementation. Console sessions
+  follow the active tab and pop-out, with explicit guest reconnect and
+  cleared stale frames.
+- `DesktopFeaturesTests`, pixel and updater tests cover state changes,
+  retention, redaction, file comparisons, readiness and rollback. The
+  Windows desktop features probe exercises the new controls, long certificate
+  details and child-process exit, timeout and slow successful readiness.
+  Local tests passed in both configurations with 1,232 shell and 160 shared
+  tests on each shared target. The 5,000-VM tree probe allocated 2,105,152
+  managed bytes per build, down from 2,292,800. The warmed console resize
+  cycle fell from 23,042,221 to 592 managed bytes. These are synthetic
+  Windows measurements and exclude GPU memory.
+- All 31 Windows acceptance steps passed. After the last dialog and
+  reconnect adjustments, both configurations of the shell tests passed
+  again. All eight UI probes passed, including 24 desktop features checks.
+  The unsigned local win-x64 package `2026.12.11.2` passed normal and safe
+  startup, window responsiveness and clean shutdown. All 250 root binary
+  and runtime metadata files matched the ZIP. A separate launch with a
+  temporary profile and an intentionally held credential lock responded
+  to a window message during the wait and signalled readiness after 4.3 s.
+  ZIP SHA-256 is
+  `6c124e5560e8804f01f99f629278a1d2d4f9841fda47d64d836b2a610f12787d`.
+  Rollback tests used temporary files and synthetic child processes.
+  An end-to-end update of an installed release remains untested.
+- The 12 default-branch Dependabot alerts (31–42) identify two win-x86
+  runtime packs for XenCenterLib.Tests. Both resolve to the first patched
+  version 10.0.16 locally. Recheck Dependabot after integration. Live-pool
+  operations, the reported Debian reboot issue, a real elevated update,
+  Linux desktop behavior and Windows signing still need separate verification.
+
+### Windows launch diagnostics and project review (2026-12-11)
+
+Commits `05233f820`, `53c3c574f` and `383c84c7f` cover the dependency
+refresh, shared library fixes and WinForms build changes. Commit
+`05257634b` covers package validation and optional signing. See the
+[review and validation record](reviews/2026-12-11-windows-startup.md) and
+[Windows troubleshooting guide](windows-startup.md). The shell records
+managed initialization failures before the splash, no longer holds the splash
+for a forced 1.8 seconds, and establishes main-window shutdown before showing
+the window. Windows packaging now checks a real desktop launch and shutdown
+in a disposable profile. Release signing is available through Microsoft
+Artifact Signing and disabled by default. No release was published.
+
+Use SDK 10.0.405 and runtime 10.0.16. The desktop dependency refresh includes
+Avalonia 12.2.1, updated portable lockfiles and regenerated notices. On machines
+without aximp.exe, the WinForms build can generate RDP bindings using the
+Framework importer in Windows PowerShell 5.1. Both application builds, the
+shared and shell suites, all seven Windows editor probes and packaged startup
+passed locally. Native Linux, actual signing, elevated update and live-pool
+acceptance are still pending. The original intermittent failure was not
+reproduced. Capture the affected file and exact Windows event if it recurs.
 
 ### November .NET servicing / 11 Dependabot alerts (2026-11-14)
 

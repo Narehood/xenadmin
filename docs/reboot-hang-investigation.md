@@ -18,6 +18,18 @@ failure. These details narrow the trigger but do not distinguish a guest shutdow
 stall, a boot/network failure, or a stale console image. The RFB padding fix must
 not be represented as resolving this report.
 
+## Desktop follow-up on 2026-12-11
+
+Selecting a VM or host used to start the RFB tunnel even while the operator
+was on a different detail tab. The shell now opens a live session only for
+the Console tab or its pop-out. A dropped guest transport clears the displayed
+frame and schedules a retry. A dropped control-domain session does not schedule
+one. **Reconnect console** explicitly starts another session without sending
+a VM power request. Resizes reuse bounded framebuffer capacity and clear all
+visible pixels. The tests cover viewer visibility, guest and control-domain
+retry decisions, changed domain IDs, partial protocol reads and clearing stale
+pixels after resize. No guest was rebooted during this follow-up.
+
 ## Reproduced defect and fix
 
 `XcpNgCenter.Rfb/RfbStream.cs` consumed protocol padding with a single stream

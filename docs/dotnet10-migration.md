@@ -2,8 +2,8 @@
 
 The WinForms client targets `net10.0-windows`; Avalonia, RFB and shell tests target
 `net10.0`. Shared libraries and their tests retain `net481` alongside `net10.0`.
-`global.json` selects SDK 10.0.404 with patch-only roll-forward and no previews.
-The System packages are centrally pinned to 10.0.13; package lockfiles contain
+`global.json` selects SDK 10.0.405 with patch-only roll-forward and no previews.
+The .NET 10 System packages are centrally pinned to 10.0.16. Lockfiles contain
 the new portable dependency graphs. WinForms uses the configuration, permission
 and resource assemblies supplied by its desktop framework instead of redundant
 direct package references. The portable graph still pins ConfigurationManager
@@ -206,7 +206,9 @@ dotnet run --project tools/WinForms.CompatibilityProbe -c Release -- `
 
 ## Reproducing validation
 
-Use the pinned SDK. On Windows with the documented RDP/Windows SDK prerequisites:
+Use the pinned SDK on Windows with the RDP ActiveX control. When the SDK
+command-line importer is absent, Windows PowerShell 5.1 can generate both
+interop assemblies using the installed .NET Framework.
 
 ```powershell
 dotnet restore XenAdmin.sln --locked-mode

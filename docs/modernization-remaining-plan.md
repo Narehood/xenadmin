@@ -16,8 +16,7 @@ The subsequent October 2 lifecycle pass makes heartbeat and graph polling
 task-based and cancellable, extends startup/login/handshake cancellation to
 WinForms, and prepares the [verified capture workflow](performance-capture.md).
 The user confirmed no disposable pool is available, so live timings remain
-pending. Installer automation/replacement is deferred at the user's direction,
-alongside release signing. Main connection/event and administrative action
+pending. Installer automation/replacement is deferred. Main connection/event and administrative action
 workers retain their synchronous compatibility path.
 
 The October 8 async follow-up moves initial and incremental RRD XML body reads
@@ -55,12 +54,10 @@ RDP guest login, missing-client/plugin behavior and cancellation. Capture live
 tree event rates, detail refresh and fully expanded layout before further
 performance work. Hosted Windows/Linux automation must pass on each PR head.
 
-The intermittent Windows blocking notification remains a separate investigation:
-obtain the exact notification/event and affected file before choosing a fix.
-Release signing is deferred at the user's October 2 direction because no signing
-account is available. This batch remains unsigned. Directory exclusions are not
-evidence that all Windows app controls allow an artifact.
-No protection setting is disabled by these changes.
+The intermittent Windows notification still needs the exact event, timestamp
+and affected file. The [diagnostic guide](windows-startup.md) covers tracing a
+launch, checking an installation and enabling optional release signing.
+Signing remains off until a publisher account is configured and verified.
 
 ## Plugin and external-tool strategy
 

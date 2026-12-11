@@ -27,7 +27,7 @@ The in-app updater defaults to regular releases. Enable **Settings → About →
 2. Extract the entire zip into that folder. The files belong at the root of the folder, alongside `INSTALL.TXT`.
 3. Run `XcpNgCenter.Shell.exe`.
 
-Keep the extracted folder intact. If antivirus quarantines the unsigned build, allow the install folder and `%LOCALAPPDATA%\XCP-ng\XCP-ng Center Shell\Updates`.
+Keep the extracted folder intact. If Windows blocks the app or it closes before the main window opens, see [Windows startup and signing](docs/windows-startup.md). Keep Windows protections enabled. A managed startup failure records its last stage in `startup-crash.log`. Windows can block a file before the app has a chance to write anything.
 
 ### Linux
 
@@ -59,6 +59,13 @@ If the shell fails before the window opens, check `startup-crash.log`. On Window
 
 Awa connects to pools and hosts, with a prompt the first time a management certificate is seen and again if that certificate changes. From there you can work with VMs, storage, networks (including VLANs and VM interfaces), the RFB console, alerts, performance graphs, and logs.
 
+Press **Ctrl+K** to search the inventory and star favorite hosts or VMs.
+**Health** summarizes host memory, storage usage and connection issues.
+**Bulk VMs** reviews start, clean shutdown and clean reboot requests before
+running them. On supported pools, the VM **Snapshots** tab can schedule disk
+snapshots with retention. See the [desktop guide](docs/desktop-workflows.md)
+for limits, safe mode and diagnostics.
+
 Day-to-day operations in the shell include power actions, snapshots, clone, copy, migrate, move, delete, new VM and storage, and XVA/OVF import and export. **Paste text…** on a console types a reviewed clipboard draft as keystrokes. Settings cover connection and proxy options, Dark/Light/System appearance with a custom accent, security prompts, confirmations, and privacy masking. Saved passwords can be protected by Windows DPAPI, a per-user AES key file (`device.key`) in the settings directory, or an optional main password. On Linux that key file is limited to user read and write.
 
 The classic WinForms client remains the supported Windows client and includes RDP, HA, Active Directory, and disaster recovery. The shell now includes NIC bonding, host IP configuration, and SR-IOV provisioning; see the [platform acceptance checklist](docs/platform-acceptance.md) before using these disruptive operations on a live pool. CI publishes that client as the `drop-release` and `drop-debug` artifacts on the Test Builds workflow. Shell CI artifacts are `drop-shell-win-x64` and `drop-shell-linux-x64`.
@@ -67,11 +74,11 @@ Shell and WinForms settings are separate. Installing Awa does not import an olde
 
 ## Building from source
 
-Install the .NET 10 SDK selected by `global.json` (10.0.404 or a later patch in the same feature band). Shared libraries target `net481` and `net10.0`. WinForms is `net10.0-windows`. The shell is `net10.0`. Integration happens on the `development` branch.
+Install the .NET 10 SDK selected by `global.json` (10.0.405 or a later patch in the same feature band). Shared libraries target `net481` and `net10.0`. WinForms is `net10.0-windows`. The shell is `net10.0`. Integration happens on the `development` branch.
 
-For framework-dependent WinForms builds, install .NET Desktop Runtime 10.0.15 or later to receive the November 2026 security fixes. Self-contained shell installations receive runtime fixes through a newly published application package.
+For framework-dependent WinForms builds, install .NET Desktop Runtime 10.0.16 or later to receive the December 2026 security fixes. Self-contained shell installations receive runtime fixes through a newly published application package.
 
-`XenAdmin.sln` includes the WinForms app, so build it on Windows:
+`XenAdmin.sln` includes the WinForms app. On Windows it builds the Remote Desktop bindings from the system ActiveX control using the SDK's `aximp.exe` or the .NET Framework importer in Windows PowerShell 5.1.
 
 ```bash
 dotnet build XenAdmin.sln -c Release -p:BuildRevision=1
@@ -86,18 +93,18 @@ dotnet test XcpNgCenter.Shell.Tests/XcpNgCenter.Shell.Tests.csproj -c Release
 dotnet test XenCenterLib.Tests/XenCenterLib.Tests.csproj -c Release -f net10.0
 ```
 
-To produce the same portable layout as a release:
+For a portable release archive, run the corresponding PowerShell command on the target OS. The script keeps the reviewed NuGet locks intact and includes the install notes.
 
-```bash
-dotnet publish XcpNgCenter.Shell -c Release -r win-x64 --self-contained true -p:BuildRevision=1 -o artifacts/shell-win-x64
-dotnet publish XcpNgCenter.Shell -c Release -r linux-x64 --self-contained true -p:BuildRevision=1 -o artifacts/shell-linux-x64
+```powershell
+./scripts/Publish-Shell.ps1 -RuntimeIdentifier win-x64 -ArchivePath artifacts/shell-win-x64.zip
+./scripts/Publish-Shell.ps1 -RuntimeIdentifier linux-x64 -ArchivePath artifacts/shell-linux-x64.tar.gz
 ```
 
 Contributor notes: [`CONTRIBUTING.md`](./CONTRIBUTING.md), [`UI_REWRITE.md`](./UI_REWRITE.md), and [`MODERNIZATION.md`](./MODERNIZATION.md). The [Building wiki](https://github.com/xcp-ng/xenadmin/wiki/Building) covers the full WinForms toolchain.
 
 ## Reporting bugs
 
-Use the issue tracker. For the shell, attach `startup-crash.log` from the log directory above when the window never opens. Leave the settings directory out of the report: it holds saved servers, certificate pins, and password material. If a settings file is needed, send that one file after removing passwords, certificate data, and other credentials. For the WinForms client, attach `XCP-ng Center.log` from `%APPDATA%\XCP-ng\XCP-ng Center\logs\` when you have it.
+Use the issue tracker. For the shell, review `startup-trace.log` and `startup-crash.log` in the log directory above and share only the entries for the failed launch. Leave settings, saved servers, passwords and certificate data out of reports. For the WinForms client, review `XCP-ng Center.log` in `%APPDATA%\XCP-ng\XCP-ng Center\logs\` and redact any sensitive data before sharing.
 
 ## Contributions
 
