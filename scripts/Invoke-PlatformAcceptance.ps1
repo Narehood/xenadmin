@@ -73,7 +73,7 @@ $locationPushed = $false
 . (Join-Path $PSScriptRoot 'PlatformAcceptanceChecks.ps1')
 if (-not $windowsPlatform) {
     Add-SkippedUiProbeChecks
-    $manifest.pending += 'Windows-only networking, connection, beta and AD/DR editor probes were not run on this platform'
+    $manifest.pending += 'Windows-only editor probes were not run on this platform'
 }
 
 function Update-LockEvidence {
@@ -169,8 +169,10 @@ try {
         }
         Invoke-Check 'proxy-auth' $dotnet @('run', '--project', 'tools/WinForms.CompatibilityProbe/WinForms.CompatibilityProbe.csproj',
             '-c', 'Release', '--no-build', '--no-restore', '--', (Join-Path $repoRoot 'XenAdmin/bin/Release/net10.0-windows/XCP-ng Center.dll'), '--proxy-auth')
-        foreach ($mode in @('networking', 'connection-settings', 'beta-settings', 'access-recovery', 'modernization', 'remote-desktop')) {
-            $probeArgs = @('run', '--project', 'tools/AdvancedNetworking.UiProbe/AdvancedNetworking.UiProbe.csproj', '-c', 'Release', '-p:RestoreLockedMode=true', '--')
+        foreach ($mode in $uiProbeModes) {
+            $probeArgs = @('run', '--project', 'tools/AdvancedNetworking.UiProbe/AdvancedNetworking.UiProbe.csproj', '-c', 'Release', '-p:RestoreLockedMode=true')
+            if ($mode -ne $uiProbeModes[0]) { $probeArgs += @('--no-build', '--no-restore') }
+            $probeArgs += '--'
             if ($mode -ne 'networking') { $probeArgs += "--$mode" }
             $destination = Join-Path $evidence "ui-$mode"
             $probeArgs += @('--evidence-directory', $destination)
@@ -189,7 +191,7 @@ try {
     $manifest.archive = $archive
     $manifest.archiveSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
     $smokeArgs = @((Join-Path $PSScriptRoot 'verify-shell-package.py'), '--archive', $archive, '--rid', $rid, '--evidence-directory', (Join-Path $evidence 'package-smoke'))
-    if ($windowsPlatform) { Invoke-Check 'package-smoke' $python $smokeArgs }
+    if ($windowsPlatform) { Invoke-Check 'package-smoke' $python ($smokeArgs + @('--desktop')) }
     else {
         $xvfb = (Get-Command xvfb-run -ErrorAction Stop).Source
         Invoke-Check 'package-smoke' $xvfb (@('-a', $python) + $smokeArgs + @('--desktop', '--window-manager'))

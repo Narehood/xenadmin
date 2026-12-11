@@ -13,17 +13,17 @@ compatibility.
 | Gate | Windows | Native Linux |
 | --- | --- | --- |
 | Locked source restore | Entire solution | Shared and shell project graphs |
-| Full WinForms/RDP build | Release and Debug, Windows SDK interop tools | Not applicable |
+| Full WinForms/RDP build | Release and Debug, Windows SDK or Framework importer | Not applicable |
 | Shared tests | net481 and net10.0 | net10.0 |
 | Shell tests | Release and Debug | Release and Debug |
 | Performance capture | Provider-isolated collection, shutdown/overload/blocked-output tests and nine report fixtures | Same; real desktop CLI capture and synthetic summary during package smoke |
-| Redistribution notices | 13 notice fixtures and exact packaged package/runtime identities | Same |
+| Redistribution notices | 14 notice fixtures and exact package/runtime identities | Same |
 | Release notes | Seven isolated Git-history and CLI fixtures | Same |
 | Acceptance evidence failure fixtures | PowerShell 5.1 native exit/UI-log failures and skipped coverage | PowerShell native exit/UI-log failures and skipped coverage |
 | Self-contained package | win-x64 ZIP | linux-x64 tar.gz |
 | Package execution | Four malformed updater helper modes reject with exit 1 | Same, using the native Linux executable |
 | Runtime boundary | Bundled .NET 10; startup hooks remain disabled even with a hostile hook environment | Same |
-| Desktop startup | Manual acceptance below; actual AD/DR editor bindings and layouts exercised offscreen with synthetic data | Real Avalonia main window becomes visible under Xvfb/Openbox, completes post-window startup, and survives three seconds |
+| Desktop startup | Packaged process shows its main window, dismisses the splash, stays visible for three seconds and exits normally on WM_CLOSE | Real Avalonia main window becomes visible under Xvfb/Openbox, completes post-window startup, and survives three seconds |
 
 `scripts/Publish-Shell.ps1` seeds RID-specific lockfiles under each project's
 `obj` directory and leaves checked-in portable locks unchanged. CI checks that
@@ -46,8 +46,14 @@ the isolated Openbox session still exercises ordinary window-manager behavior.
 `scripts/verify-shell-package.py` extracts and **executes a trusted local build**.
 It checks archive-root contents, bundled runtime metadata, Linux executable mode,
 and actual helper exit codes with `DOTNET_STARTUP_HOOKS` pointing at a missing
-assembly. Linux desktop startup uses isolated XDG config/cache/data directories;
-it never opens saved profiles or connects to a pool. Its trace must reach
+assembly. On Windows, `--desktop-smoke` uses a fresh temporary profile and skips
+the background release check. Windows repeats the launch in a second isolated
+profile with `--safe-mode` and checks the mode in the startup trace.
+The verifier checks native window ownership and
+title, the post-startup trace and the process exit code. This test launches a
+local build. Download reputation and enforced Windows policies need separate
+acceptance. Linux desktop startup uses isolated XDG config/cache/data directories.
+It never opens saved profiles or connects to a pool. Its trace must reach
 `post-window-startup` and the visible window must have the main-window title, so
 a surviving splash or startup-failure dialog cannot satisfy the check. The smoke
 terminates its own process afterward; this does not validate ordinary UI shutdown.
@@ -61,7 +67,8 @@ Local examples, after a locked source restore and the test suites:
 For a complete local automated pass, run
 `./scripts/Invoke-PlatformAcceptance.ps1`. An SDK outside `PATH` can be supplied
 with `-DotnetPath /absolute/path/to/dotnet`; Python can be supplied with
-`-PythonPath`. Windows requires the documented RDP tools, or explicit
+`-PythonPath`. Windows uses the SDK's `aximp.exe` or Windows PowerShell 5.1
+with the .NET Framework ActiveX importer. A machine can also use explicit
 `-SkipRdpAxImp` with existing trusted interop DLLs. The latter records that
 limitation and does not establish that the interop-generation tools work.
 
@@ -79,9 +86,11 @@ package revision in the manifest and published archive.
 
 Each Windows editor probe must exit successfully and write a nonempty
 `results.log` without a `FAIL:` line before its check can pass. The final summary
-rechecks all six logs. Linux records six explicit `skipped` entries and a
-different result summary; its package desktop smoke does not claim editor-probe
-coverage. `scripts/Test-PlatformAcceptanceChecks.ps1` exercises native failures,
+rechecks all eight logs. The desktop features probe exercises search, favorites,
+bulk selection, memory warnings, schedule controls and Diagnostics at two widths.
+It starts synthetic restart children that exit, time out or report readiness after
+the old two-second grace period. Linux records eight explicit `skipped` entries
+for the Windows UI probes. `scripts/Test-PlatformAcceptanceChecks.ps1` exercises native failures,
 missing/empty/failed UI evidence, final evidence validation, benign native stderr,
 and skipped coverage. CI runs these fixtures on both Windows and Linux.
 
@@ -97,7 +106,7 @@ rendering; physical display scaling remains a separate manual check.
 
 ```powershell
 ./scripts/Publish-Shell.ps1 -RuntimeIdentifier win-x64 -ArchivePath artifacts/shell.zip
-python scripts/verify-shell-package.py --archive artifacts/shell.zip --rid win-x64 --evidence-directory artifacts/smoke-windows
+python scripts/verify-shell-package.py --archive artifacts/shell.zip --rid win-x64 --evidence-directory artifacts/smoke-windows --desktop
 ```
 
 ```bash

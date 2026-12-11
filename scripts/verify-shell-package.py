@@ -86,6 +86,70 @@ def check_helpers(executable, environment, evidence):
     return results
 
 
+def check_windows_desktop(executable, environment, profile, evidence, safe_mode=False):
+    import ctypes
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user.EnumWindows.argtypes = [callback, wintypes.LPARAM]
+    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user.IsWindowVisible.argtypes = [wintypes.HWND]
+    user.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+
+    # The shell creates its own fresh subdirectory under TEMP. APPDATA alone
+    # cannot isolate Windows known folders. Do not touch a developer's servers.
+    environment = dict(environment, TEMP=str(profile), TMP=str(profile))
+    with (evidence / "desktop-stderr.log").open("w", encoding="utf-8") as stderr:
+        arguments = [executable, "--desktop-smoke"]
+        if safe_mode:
+            arguments.append("--safe-mode")
+        process = subprocess.Popen(arguments, cwd=executable.parent,
+                                   env=environment, stderr=stderr)
+        windows = {}
+
+        @callback
+        def inspect(hwnd, _):
+            owner = wintypes.DWORD()
+            user.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            if owner.value == process.pid and user.IsWindowVisible(hwnd):
+                title = ctypes.create_unicode_buffer(256)
+                user.GetWindowTextW(hwnd, title, len(title))
+                windows[title.value] = hwnd
+            return True
+
+        try:
+            deadline = time.monotonic() + 45
+            visible_since = None
+            while time.monotonic() < deadline:
+                require(process.poll() is None, f"Desktop exited before verification: {process.returncode}")
+                require(not list(profile.rglob("startup-crash.log")), "Desktop wrote startup-crash.log.")
+                windows.clear()
+                require(user.EnumWindows(inspect, 0), "Could not enumerate desktop windows.")
+                main = windows.get("XCP-NG Center (Unofficial Client)")
+                traces = list(profile.rglob("startup-trace.log"))
+                if main and "XCP-ng Center" not in windows and len(traces) == 1 and (
+                        "post-window-startup" in traces[0].read_text(encoding="utf-8")):
+                    visible_since = visible_since or time.monotonic()
+                    if time.monotonic() - visible_since >= 3:
+                        trace = traces[0].read_text(encoding="utf-8")
+                        require((" safe-mode" in trace) == safe_mode, "Unexpected safe-mode state.")
+                        # WM_CLOSE also proves that the UI thread is processing input.
+                        require(user.PostMessageW(main, 0x0010, 0, 0), "Unable to close the main window.")
+                        require(process.wait(timeout=15) == 0, "Desktop did not exit cleanly.")
+                        return {"main_window_visible": True, "post_window_startup": True,
+                                "survived_seconds": 3, "clean_exit": True}
+                else:
+                    visible_since = None
+                time.sleep(0.2)
+            raise RuntimeError("Windows main window did not remain visible after splash handoff.")
+        finally:
+            stop_process(process)
+            for diagnostic in profile.rglob("startup-*.log"):
+                shutil.copy2(diagnostic, evidence / diagnostic.name)
+
+
 def check_linux_desktop(executable, environment, profile, evidence):
     require(sys.platform.startswith("linux"), "Desktop smoke currently requires Linux/X11.")
     require(shutil.which("xdotool"), "Install xdotool to inspect the native main window.")
@@ -165,7 +229,7 @@ def main():
     parser.add_argument("--archive", required=True, type=Path)
     parser.add_argument("--rid", required=True, choices=("win-x64", "linux-x64"))
     parser.add_argument("--evidence-directory", required=True, type=Path)
-    parser.add_argument("--desktop", action="store_true", help="Require a visible Linux main window under X11.")
+    parser.add_argument("--desktop", action="store_true", help="Require a visible native main window.")
     parser.add_argument("--window-manager", action="store_true", help="Start isolated Openbox for an otherwise bare Xvfb display; use only with --desktop.")
     args = parser.parse_args()
     evidence = args.evidence_directory.resolve()
@@ -235,7 +299,16 @@ def main():
             report["helpers"] = check_helpers(executable, environment, evidence)
             require(not args.window_manager or args.desktop, "--window-manager requires --desktop.")
             if args.desktop:
-                if args.window_manager:
+                if args.rid == "win-x64":
+                    require(not args.window_manager, "--window-manager is only supported on Linux.")
+                    report["desktop"] = check_windows_desktop(executable, environment, profile, evidence)
+                    safe_profile = scratch / "safe-profile"
+                    safe_evidence = evidence / "safe-mode"
+                    safe_profile.mkdir()
+                    safe_evidence.mkdir(exist_ok=True)
+                    report["safe_mode"] = check_windows_desktop(
+                        executable, environment, safe_profile, safe_evidence, safe_mode=True)
+                elif args.window_manager:
                     require(sys.platform.startswith("linux") and shutil.which("openbox") and shutil.which("xprop"), "Install Openbox and x11-utils for the isolated Xvfb desktop.")
                     with (evidence / "window-manager.log").open("w", encoding="utf-8") as manager_log:
                         manager = subprocess.Popen(["openbox", "--sm-disable"], env=environment, stdout=manager_log, stderr=manager_log)

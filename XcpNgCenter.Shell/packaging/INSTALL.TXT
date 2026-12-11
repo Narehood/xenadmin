@@ -30,6 +30,14 @@ Notes
   inside the application folder.
 - Keep the extracted folder intact; do not move only the .exe.
 - In-app updates replace files inside that folder in place.
-- Optional (Windows): if antivirus quarantines unsigned binaries, add
-  exclusions for the install folder and:
-    %LOCALAPPDATA%\XCP-ng\XCP-ng Center Shell\Updates
+- To troubleshoot startup, launch XcpNgCenter.Shell.exe --safe-mode on
+  Windows or ./XcpNgCenter.Shell --safe-mode on Linux. This uses software
+  rendering and pauses automatic connections and update checks for one run.
+  Open Settings > Diagnostics to view recent launches or export a report.
+- If Windows blocks a file, record the exact message and file name. Check
+  Windows Security > Protection history. Keep protections enabled.
+- If the window never opens, compare the launch time with startup-trace.log
+  and startup-crash.log in %LOCALAPPDATA%\XCP-ng\XCP-ng Center Shell.
+  A block before startup may leave no new log entry. If the installation is
+  incomplete, extract the full trusted release into a fresh folder.
+  https://github.com/Narehood/xenadmin/blob/development/docs/windows-startup.md

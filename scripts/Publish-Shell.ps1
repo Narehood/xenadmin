@@ -1,10 +1,12 @@
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Archive')]
 param(
     [Parameter(Mandatory = $true)]
     [ValidateSet('win-x64', 'linux-x64')]
     [string] $RuntimeIdentifier,
-    [Parameter(Mandatory = $true)]
+    [Parameter(Mandatory = $true, ParameterSetName = 'Archive')]
     [string] $ArchivePath,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Stage')]
+    [string] $WindowsStagingDirectory,
     [ValidatePattern('^\d+$')]
     [string] $BuildRevision = '0',
     [string] $Codename = 'Awa',
@@ -15,7 +17,14 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $publishRoot = Join-Path $repoRoot "artifacts/publish/$RuntimeIdentifier/$([Guid]::NewGuid().ToString('N'))"
-$archive = [IO.Path]::GetFullPath($ArchivePath)
+if ($WindowsStagingDirectory) {
+    if ($RuntimeIdentifier -ne 'win-x64') { throw 'Only Windows builds can be staged for signing.' }
+    $publishRoot = [IO.Path]::GetFullPath($WindowsStagingDirectory)
+    if (Test-Path -LiteralPath $publishRoot) { throw 'Use a new directory to stage Windows binaries.' }
+}
+else {
+    $archive = [IO.Path]::GetFullPath($ArchivePath)
+}
 $lockName = "packages.$RuntimeIdentifier.lock.json"
 $versionProperties = @()
 if ($ReleaseVersion) {
@@ -47,6 +56,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Publish failed for $RuntimeIdentifier." }
 
     Copy-Item -LiteralPath 'XcpNgCenter.Shell/packaging/INSTALL.TXT' -Destination $publishRoot -Force
+    if ($WindowsStagingDirectory) { return }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $archive) | Out-Null
     # Existing updaters require the shell and runtime files at the archive root.
     if ($RuntimeIdentifier -eq 'win-x64') {
