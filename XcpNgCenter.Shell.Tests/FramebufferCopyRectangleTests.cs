@@ -70,6 +70,20 @@ public sealed class FramebufferCopyRectangleTests(InfrastructureRenderingFixture
         });
 
     [Fact]
+    public Task ResizingClearsAllPixelsIncludingRetainedCapacity()
+        => rendering.Run(() =>
+        {
+            using var framebuffer = new AvaloniaRfbFramebuffer("Test", "test");
+            framebuffer.DesktopSize(6, 5);
+            framebuffer.DrawImage(InitialPixels(), 0, 24, 0, 0, 6, 5);
+            framebuffer.DesktopSize(5, 4);
+            framebuffer.DesktopSize(6, 5);
+            framebuffer.FrameBufferUpdate();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new byte[120], ReadPixels(framebuffer));
+        });
+
+    [Fact]
     public Task RepeatedScrollCopiesDoNotAllocateRectangleSizedBuffers()
         => rendering.Run(() =>
         {

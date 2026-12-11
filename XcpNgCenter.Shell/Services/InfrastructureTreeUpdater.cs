@@ -52,6 +52,7 @@ public static class InfrastructureTreeUpdater
         var key = Key(incoming, parentKey);
         if (!nodes.TryGetValue(key, out var existing))
         {
+            if (incoming.Children.Count == 0) return incoming;
             // Even a new group can contain a VM moved from an existing host.
             var children = incoming.Children.Select(child => Merge(child, key, nodes)).ToArray();
             incoming.Children.Clear();
@@ -64,6 +65,7 @@ public static class InfrastructureTreeUpdater
         existing.ShowStatusIcon = incoming.ShowStatusIcon;
         existing.StatusIcon = incoming.StatusIcon;
         existing.StatusTooltip = incoming.StatusTooltip;
+        if (incoming.Children.Count == 0 && existing.Children.Count == 0) return existing;
         var desired = incoming.Children.Select(child => Merge(child, key, nodes)).ToArray();
         var retained = new HashSet<InfraTreeNode>(desired);
         for (var i = existing.Children.Count - 1; i >= 0; i--)

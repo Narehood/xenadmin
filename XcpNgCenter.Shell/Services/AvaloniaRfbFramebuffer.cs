@@ -205,12 +205,18 @@ public sealed class AvaloniaRfbFramebuffer : IRfbFramebuffer, IDisposable
             if (_disposed)
                 return;
 
-            if (_width == width && _height == height && _pixels.Length == width * height * 4)
+            if (_width == width && _height == height)
                 return;
 
+            // Keep a modest amount of headroom during repeated guest mode changes.
+            // Clear every visible byte so an incomplete update cannot show old pixels.
+            var bytes = checked(width * height * 4);
+            if (_pixels.Length < bytes || _pixels.Length / 2 > bytes)
+                _pixels = new byte[bytes];
+            else
+                _pixels.AsSpan(0, bytes).Clear();
             _width = width;
             _height = height;
-            _pixels = new byte[width * height * 4];
             // Keep ownership until the UI flush replaces/disposes each old buffer.
             // Nulling them here loses the native resources on every desktop resize.
         }
