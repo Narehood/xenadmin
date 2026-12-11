@@ -117,6 +117,7 @@ namespace XenAdmin.Wizards.GenericPages
 		public SelectVMStorageWithMultipleVirtualDisksPage()
 		{
 			InitializeComponent();
+            m_comboBoxSr.GotFocus += m_comboBoxSr_GotFocus;
 		    InitializeText();
 		}
 
@@ -125,14 +126,8 @@ namespace XenAdmin.Wizards.GenericPages
             m_labelIntro.Text = IntroductionText;
             m_radioAllOnSameSr.Text = AllOnSameSRRadioButtonText;
             m_radioSpecifySr.Text = OnSpecificSRRadioButtonText;
-            m_comboBoxSr.GotFocus += m_comboBoxSr_GotFocus;
             m_colVmDisk.HeaderText = VmDiskColumnHeaderText;
             SetupTabIndices();
-        }
-
-        ~SelectVMStorageWithMultipleVirtualDisksPage()
-        {
-            m_comboBoxSr.GotFocus -= m_comboBoxSr_GotFocus;
         }
 
         private void SetupTabIndices()

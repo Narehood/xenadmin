@@ -68,8 +68,12 @@
 		<_AxImpExe Condition="'$(_AxImpExe)' == '' and Exists('$(MSBuildProgramFiles32)\Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8 Tools\aximp.exe')">$(MSBuildProgramFiles32)\Microsoft SDKs\Windows\v10.0A\bin\NETFX 4.8 Tools\aximp.exe</_AxImpExe>
 	</PropertyGroup>
 
-	<Target Name="PreBuild" BeforeTargets="PreBuildEvent" Condition="'$(SkipRdpAxImp)' != 'true'">
-		<Error Condition="'$(_AxImpExe)' == '' or !Exists('$(_AxImpExe)')" Text="aximp.exe not found. Install the .NET Framework 4.8/4.8.1 targeting pack / VS Desktop workload, or set _AxImpExe / SkipRdpAxImp=true when interop DLLs already exist." />
-		<Exec Command="&quot;$(_AxImpExe)&quot; $(WinDir)\System32\mstscax.dll" WorkingDirectory="$(ProjectDir)RDP" />
+	<Target Name="GenerateRdpInterop" BeforeTargets="ResolveAssemblyReferences" Condition="'$(SkipRdpAxImp)' != 'true'"
+	        Inputs="$(WinDir)\System32\mstscax.dll;$(MSBuildProjectFullPath);$(ProjectDir)..\scripts\Import-RdpControl.ps1"
+	        Outputs="$(ProjectDir)RDP\AxMSTSCLib.dll;$(ProjectDir)RDP\MSTSCLib.dll">
+		<Error Condition="!Exists('$(WinDir)\System32\mstscax.dll')" Text="Building the classic client requires the Windows Remote Desktop ActiveX control." />
+		<Exec Condition="'$(_AxImpExe)' != ''" Command="&quot;$(_AxImpExe)&quot; &quot;$(WinDir)\System32\mstscax.dll&quot;" WorkingDirectory="$(ProjectDir)RDP" />
+		<!-- Windows PowerShell exposes the Framework importer even without the SDK command-line tools. -->
+		<Exec Condition="'$(_AxImpExe)' == ''" Command="&quot;$(WinDir)\System32\WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -File &quot;$(ProjectDir)..\scripts\Import-RdpControl.ps1&quot;" />
 	</Target>
 </Project>
