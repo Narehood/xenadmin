@@ -44,27 +44,18 @@ namespace XenCenterLib.Archive
         /// <param name="pathToExtractTo">The path to extract the archive to</param>
         /// <param name="cancellingDelegate"></param>
         /// <exception cref="ArgumentNullException">If null path is passed in</exception>
-        /// <exception cref="NullReferenceException">If while combining path and current file name a null arises</exception>
+        /// <exception cref="InvalidDataException">An entry does not resolve inside the destination.</exception>
         public void ExtractAllContents(string pathToExtractTo, Action cancellingDelegate = null)
         {
             if (string.IsNullOrEmpty(pathToExtractTo))
                 throw new ArgumentNullException(nameof(pathToExtractTo));
 
-            // Resolve once so the StartsWith prefix includes the trailing separator (Zip Slip).
-            string fullDestDirPath = Path.GetFullPath(pathToExtractTo + Path.DirectorySeparatorChar);
-
+            var root = Path.GetFullPath(pathToExtractTo);
             while (HasNext())
             {
-                var fileName = CurrentFileName();
+                cancellingDelegate?.Invoke();
+                var destFileName = ArchivePath.GetSafeExtractPath(root, CurrentFileName());
                 var isDirectory = IsDirectory();
-
-                // CodeQL cs/zipslip: validate archive entry paths before any filesystem write.
-                string destFileName = Path.GetFullPath(Path.Combine(pathToExtractTo, fileName));
-                if (!destFileName.StartsWith(fullDestDirPath))
-                {
-                    throw new InvalidDataException(
-                        $"Archive entry '{fileName}' would extract outside the destination directory.");
-                }
 
                 var dir = isDirectory ? destFileName : Path.GetDirectoryName(destFileName);
                 dir = StringUtility.ToLongWindowsPath(dir, true);
@@ -87,15 +78,9 @@ namespace XenCenterLib.Archive
         /// Hook to allow the base stream to be wrapped by this class's archive mechanism
         /// </summary>
         /// <param name="stream">base stream</param>
-        public virtual void SetBaseStream(Stream stream)
-        {
-            throw new NotImplementedException();
-        }
+        public abstract void SetBaseStream(Stream stream);
 
-        public virtual bool VerifyCurrentFileAgainstDigest(string algorithmName, byte[] digest)
-        {
-            throw new NotImplementedException();
-        }
+        public abstract bool VerifyCurrentFileAgainstDigest(string algorithmName, byte[] digest);
 
         public abstract bool HasNext();
         public abstract void ExtractCurrentFile(Stream extractedFileContents, Action cancellingDelegate);

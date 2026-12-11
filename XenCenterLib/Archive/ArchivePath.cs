@@ -57,10 +57,17 @@ namespace XenCenterLib.Archive
             if (string.IsNullOrEmpty(entryName))
                 throw new InvalidDataException("Archive entry name is empty.");
 
-            // Recommended Zip Slip validation (CodeQL cs/zipslip / .NET zip best practices).
+            // Interpret both separators consistently when moving packages between
+            // operating systems. Reject absolute paths and drive/stream names.
+            entryName = entryName.Replace('\\', '/');
+            if (Path.IsPathRooted(entryName) || entryName.IndexOf(':') >= 0 ||
+                Array.IndexOf(entryName.Split('/'), "..") >= 0)
+                throw new InvalidDataException("Archive entries must use relative paths.");
+
+            entryName = entryName.Replace('/', Path.DirectorySeparatorChar);
             string destFileName = Path.GetFullPath(Path.Combine(destinationDirectory, entryName));
             string fullDestDirPath = Path.GetFullPath(destinationDirectory + Path.DirectorySeparatorChar);
-            if (!destFileName.StartsWith(fullDestDirPath))
+            if (!destFileName.StartsWith(fullDestDirPath, StringComparison.Ordinal))
             {
                 throw new InvalidDataException(
                     $"Archive entry '{entryName}' would extract outside the destination directory.");

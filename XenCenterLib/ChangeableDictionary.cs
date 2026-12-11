@@ -142,7 +142,7 @@ namespace XenCenterLib
 
         public void Add(KeyValuePair<TKey, TValue> item)
         {
-            throw new NotImplementedException();
+            Add(item.Key, item.Value);
         }
 
         /// <summary>
@@ -155,12 +155,12 @@ namespace XenCenterLib
 
         public bool Contains(KeyValuePair<TKey, TValue> item)
         {
-            throw new NotImplementedException();
+            return ((ICollection<KeyValuePair<TKey, TValue>>)dictionary).Contains(item);
         }
 
         public void CopyTo(KeyValuePair<TKey, TValue>[] array, int arrayIndex)
         {
-            throw new NotImplementedException();
+            ((ICollection<KeyValuePair<TKey, TValue>>)dictionary).CopyTo(array, arrayIndex);
         }
 
         public int Count => dictionary.Count;
@@ -169,7 +169,7 @@ namespace XenCenterLib
 
         public bool Remove(KeyValuePair<TKey, TValue> item)
         {
-            return this.Remove(item.Key);
+            return Contains(item) && Remove(item.Key);
         }
 
         #endregion
@@ -201,21 +201,24 @@ namespace XenCenterLib
 
         bool IDictionary.Contains(object key)
         {
-            return Contains((KeyValuePair<TKey, TValue>)key);
+            return ((IDictionary)dictionary).Contains(key);
         }
 
         IDictionaryEnumerator IDictionary.GetEnumerator()
         {
-            return (IDictionaryEnumerator)GetEnumerator();
+            return ((IDictionary)dictionary).GetEnumerator();
         }
 
-        bool IDictionary.IsFixedSize => throw new NotImplementedException();
+        bool IDictionary.IsFixedSize => false;
 
         ICollection IDictionary.Keys => dictionary.Keys;
 
         void IDictionary.Remove(object key)
         {
-            Remove((TKey)key);
+            if (key == null)
+                throw new ArgumentNullException(nameof(key));
+            if (key is TKey typedKey)
+                Remove(typedKey);
         }
 
         ICollection IDictionary.Values => dictionary.Values;
@@ -224,7 +227,7 @@ namespace XenCenterLib
         {
             get
             {
-                return this[(TKey)key];
+                return ((IDictionary)dictionary)[key];
             }
             set
             {
@@ -238,14 +241,14 @@ namespace XenCenterLib
 
         void ICollection.CopyTo(Array array, int index)
         {
-            throw new NotImplementedException();
+            ((ICollection)dictionary).CopyTo(array, index);
         }
 
         int ICollection.Count => dictionary.Count;
 
-        bool ICollection.IsSynchronized => throw new NotImplementedException();
+        bool ICollection.IsSynchronized => ((ICollection)dictionary).IsSynchronized;
 
-        object ICollection.SyncRoot => throw new NotImplementedException();
+        object ICollection.SyncRoot => ((ICollection)dictionary).SyncRoot;
 
         #endregion
     }

@@ -40,10 +40,7 @@ namespace XenCenterLib.Archive
         public abstract void Add(Stream fileToAdd, string fileName, DateTime modificationTime, Action cancellingDelegate);
         public abstract void AddDirectory(string directoryName, DateTime modificationTime);
 
-        public virtual void SetBaseStream(Stream outputStream)
-        {
-            throw new NotImplementedException();
-        }
+        public abstract void SetBaseStream(Stream outputStream);
 
         protected virtual void Dispose(bool disposing)
         {
