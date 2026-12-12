@@ -38,7 +38,8 @@ public sealed class DesktopFeaturesTests : IDisposable
         using var stream = new MemoryStream();
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, true))
         {
-            foreach (var file in new[] { "coreclr.dll", "XcpNgCenter.Shell.exe", "XcpNgCenter.Shell.dll", "../outside.dll", "a/other.exe" })
+            foreach (var file in new[] { "CORECLR.dll", "XcpNgCenter.Shell.exe", "XcpNgCenter.Shell.dll",
+                "../outside.dll", @"..\outside.dll", @"C:\root.dll", "a/other.exe", "file:alternate.dll" })
             {
                 using var writer = new StreamWriter(zip.CreateEntry(file).Open());
                 writer.Write("good");
@@ -50,6 +51,21 @@ public sealed class DesktopFeaturesTests : IDisposable
         var result = DesktopDiagnostics.CompareZip(stream, _root.FullName, TestContext.Current.CancellationToken);
         Assert.Equal(new DesktopDiagnostics.Integrity(3, 1, 1), result);
         Assert.Equal(2, _root.GetFiles().Length);
+    }
+
+    [Fact]
+    public void LocalPackageRejectsDuplicateRootNamesAndReleasesTheFile()
+    {
+        var path = Path.Combine(_root.FullName, "test.zip");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            foreach (var file in new[] { "coreclr.dll", "XcpNgCenter.Shell.exe", "XcpNgCenter.Shell.dll", "CORECLR.DLL" })
+                zip.CreateEntry(file);
+        }
+        Assert.Throws<InvalidDataException>(() =>
+            DesktopDiagnostics.CompareLocalZip(path, _root.FullName, TestContext.Current.CancellationToken));
+        using var exclusive = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        Assert.True(exclusive.Length > 0);
     }
 
     [Fact]
@@ -66,8 +82,24 @@ public sealed class DesktopFeaturesTests : IDisposable
         await wait;
         var buffer = new byte[1];
         await listener.ReadExactlyAsync(buffer, timeout.Token);
-        await signal;
+        Assert.True(await signal);
         Assert.Equal(1, buffer[0]);
+    }
+
+    [Fact]
+    public async Task MissingBrokerReturnsUnconfirmedInsteadOfFailingStartup()
+    {
+        Assert.False(await ShellUpdateInstaller.SignalReadyAsync(Guid.NewGuid().ToString("N"), 50));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    public async Task MissingCacheRootRejectsRestartBeforeCheckingTheBroker(string? cacheRoot)
+    {
+        await Assert.ThrowsAsync<InvalidDataException>(() => ShellUpdateInstaller.WaitForRestartBrokerAsync(
+            _root.FullName, cacheRoot, TimeSpan.FromSeconds(1), _ => throw new InvalidOperationException()));
+        Assert.Empty(_root.GetFileSystemInfos());
     }
 
     [Fact]
@@ -147,6 +179,22 @@ public sealed class DesktopFeaturesTests : IDisposable
         Assert.Null(InventoryRow.Percent(0, 0));
         Assert.Equal(100d, InventoryRow.Percent(110, 100));
         Assert.Empty(server.Requests);
+    }
+
+    [Fact]
+    public void BulkConfirmationBoundsNamesAndReportsExactlyHowManyWereOmitted()
+    {
+        var rows = Enumerable.Range(1, 5000).Select(i => new InventoryRow
+        {
+            Node = new InfraTreeNode(), Scope = "Pool\nA", Title = i == 1 ? new string('a', 5000) : $"Guest {i}"
+        }).ToArray();
+        var preview = InventoryViewModel.DescribeSelection(rows);
+        Assert.Equal(11, preview.Split('\n').Length);
+        Assert.Contains("Guest 10", preview);
+        Assert.DoesNotContain("Guest 11", preview);
+        Assert.EndsWith("and 4990 more", preview);
+        Assert.True(preview.Length < 1000);
+        Assert.DoesNotContain("more", InventoryViewModel.DescribeSelection(rows[..10]));
     }
 
     [Fact]

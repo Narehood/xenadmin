@@ -26,16 +26,19 @@ public sealed partial class ShellUpdateInstaller
         return RestartDecision.Unknown;
     }
 
-    internal static async Task ConfirmDesktopReadyAsync()
+    internal static async Task<bool> ConfirmDesktopReadyAsync()
     {
+        var directories = PendingCleanup.ToArray();
+        PendingCleanup.Clear();
         if (VerifyingRestart)
         {
             Environment.SetEnvironmentVariable(PipeVariable, null);
-            await SignalReadyAsync(RestartId!);
+            // Losing the broker does not invalidate the visible desktop. It also
+            // cannot authorize cleanup of the only copy of the previous build.
+            if (!await SignalReadyAsync(RestartId!)) return false;
         }
-        var directories = PendingCleanup.ToArray();
-        PendingCleanup.Clear();
         _ = CleanupAfterCommitAsync(directories);
+        return true;
     }
 
     private static async Task CleanupAfterCommitAsync(string[] directories)
@@ -57,12 +60,23 @@ public sealed partial class ShellUpdateInstaller
             ScheduleCleanup(directory);
     }
 
-    internal static async Task SignalReadyAsync(string id)
+    internal static async Task<bool> SignalReadyAsync(string id, int timeoutMilliseconds = 5000)
     {
-        using var pipe = new NamedPipeClientStream(".", "xcpng-" + id, PipeDirection.Out,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-        await pipe.ConnectAsync(5000).ConfigureAwait(false);
-        await pipe.WriteAsync(new byte[] { 1 }).ConfigureAwait(false);
+        using var deadline = new CancellationTokenSource(timeoutMilliseconds);
+        try
+        {
+            using var pipe = new NamedPipeClientStream(".", "xcpng-" + id, PipeDirection.Out,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            await pipe.ConnectAsync(deadline.Token).ConfigureAwait(false);
+            await pipe.WriteAsync(new byte[] { 1 }, deadline.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException
+                                   or OperationCanceledException or InvalidOperationException)
+        {
+            Trace.WriteLine($"Could not signal desktop readiness ({ex.GetType().Name}).");
+            return false;
+        }
     }
 
     private sealed class RestartStateUnknownException(Exception error)
@@ -97,16 +111,17 @@ public sealed partial class ShellUpdateInstaller
             catch (ObjectDisposedException) { /* Exit raced successful delivery. */ }
         }
 
-        // Only the process we just started can be stopped here. Do not replace
-        // files under a live process if termination cannot be confirmed.
+        // Limit termination to our failed restart and its descendants. A partial
+        // tree kill can leave files in use even if the root has already exited.
         try
         {
-            if (!child.HasExited) child.Kill();
+            if (!child.HasExited) child.Kill(entireProcessTree: true);
             if (!child.WaitForExit(10_000)) throw new TimeoutException();
         }
+        catch (InvalidOperationException) when (child.HasExited) { /* Exited just before Kill. */ }
         catch (Exception ex)
         {
-            if (!child.HasExited) throw new RestartStateUnknownException(ex);
+            throw new RestartStateUnknownException(ex);
         }
         return false;
     }

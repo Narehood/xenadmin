@@ -73,13 +73,24 @@ internal static class DesktopDiagnostics
         JsonSerializer.Serialize(new { EnvironmentSummary, Launches = history, WindowsPackage = files },
             new JsonSerializerOptions { WriteIndented = true });
 
-    // Read only root binaries and runtime metadata. No extraction, paths from archive subfolders or links.
+    internal static Integrity CompareLocalZip(string path, string directory, CancellationToken token)
+    {
+        using var file = File.OpenRead(path);
+        return CompareZip(file, directory, token);
+    }
+
+    // Only open files discovered on disk. An archive name is a lookup key, never a path.
     internal static Integrity CompareZip(Stream source, string directory, CancellationToken token)
     {
+        const long sizeLimit = 4L * 1024 * 1024 * 1024;
+        token.ThrowIfCancellationRequested();
+        if (!source.CanSeek || source.Length > sizeLimit) throw new InvalidDataException();
         using var zip = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
+        var files = new DirectoryInfo(directory).EnumerateFiles()
+            .ToDictionary(file => file.Name, StringComparer.OrdinalIgnoreCase);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int missing = 0, changed = 0;
-        long remaining = 4L * 1024 * 1024 * 1024;
+        long remaining = sizeLimit;
         foreach (var entry in zip.Entries)
         {
             token.ThrowIfCancellationRequested();
@@ -91,9 +102,8 @@ internal static class DesktopDiagnostics
                     || name.EndsWith(".runtimeconfig.json", StringComparison.OrdinalIgnoreCase))) continue;
             if (!seen.Add(name) || seen.Count > 5000 || (remaining -= entry.Length) < 0)
                 throw new InvalidDataException();
-            var installed = new FileInfo(Path.Combine(directory, name));
-            if (!installed.Exists) { missing++; continue; }
-            if (installed.Length != entry.Length || installed.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            if (!files.TryGetValue(name, out var installed)) { missing++; continue; }
+            if (installed.Attributes.HasFlag(FileAttributes.ReparsePoint) || installed.Length != entry.Length)
             {
                 changed++;
                 continue;

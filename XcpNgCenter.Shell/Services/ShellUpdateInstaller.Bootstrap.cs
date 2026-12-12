@@ -290,8 +290,12 @@ public sealed partial class ShellUpdateInstaller
         throw new TimeoutException("The updater did not finish verifying the package in time.");
     }
 
-    private static string GetBrokerAcknowledgementPath(string cacheRoot, string launchRoot) =>
-        ArchivePath.GetSafeExtractPath(cacheRoot, "." + Path.GetFileName(launchRoot) + ".broker-ready");
+    private static string GetBrokerAcknowledgementPath(string? cacheRoot, string launchRoot)
+    {
+        if (string.IsNullOrWhiteSpace(cacheRoot))
+            throw new InvalidDataException("The update has no restart-broker acknowledgement path.");
+        return ArchivePath.GetSafeExtractPath(cacheRoot, "." + Path.GetFileName(launchRoot) + ".broker-ready");
+    }
 
     private static void WaitForRestartBroker(string launchRoot, string? cacheRoot)
         => WaitForRestartBrokerAsync(launchRoot, cacheRoot, TimeSpan.FromMinutes(1), GetLiveProcessExecutable)
@@ -311,8 +315,6 @@ public sealed partial class ShellUpdateInstaller
     internal static async Task WaitForRestartBrokerAsync(string launchRoot, string? cacheRoot,
         TimeSpan timeout, Func<int, string?> resolveExecutable)
     {
-        if (string.IsNullOrWhiteSpace(cacheRoot))
-            throw new InvalidDataException("The update has no restart-broker acknowledgement path.");
         var acknowledgement = GetBrokerAcknowledgementPath(cacheRoot, launchRoot);
         var brokerExecutable = Path.Combine(launchRoot, PayloadDirectoryName, GetExecutableName(OperatingSystem.IsWindows()));
         var elapsed = Stopwatch.StartNew();

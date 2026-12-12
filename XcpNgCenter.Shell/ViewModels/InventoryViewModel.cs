@@ -119,6 +119,17 @@ public sealed partial class InventoryViewModel : ObservableObject
         Status = "Stopping after the active VM action finishes…";
     }
 
+    internal static string DescribeSelection(IReadOnlyList<InventoryRow> rows)
+    {
+        const int previewCount = 10;
+        static string Label(string text) =>
+            (text.Length > 80 ? text[..79] + "…" : text).Replace('\r', ' ').Replace('\n', ' ');
+
+        var preview = string.Join("\n", rows.Take(previewCount).Select(row =>
+            $"{Label(row.Scope)}   /   {Label(row.Title)}  ·  {Label(IdentifierPrivacy.Uuid(row.Uuid))}"));
+        return rows.Count <= previewCount ? preview : $"{preview}\nand {rows.Count - previewCount} more";
+    }
+
     [RelayCommand]
     private async Task ApplyAsync()
     {
@@ -139,7 +150,7 @@ public sealed partial class InventoryViewModel : ObservableObject
         }
         var label = Operations[OperationIndex];
         var hidden = rows.Length - Rows.Count(row => row.Selected);
-        var names = string.Join("\n", rows.Select(row => $"{row.Scope}   /   {row.Title}  ·  {IdentifierPrivacy.Uuid(row.Uuid)}"));
+        var names = DescribeSelection(rows);
         var confirm = await ShellConfirmPrompt.ConfirmAsync(new ShellConfirmRequest
         {
             Title = $"{label} {rows.Length} selected VM(s)?",

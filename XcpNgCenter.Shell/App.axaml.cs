@@ -79,7 +79,12 @@ public partial class App : Application
                 return;
 
             viewModel.StartPostWindowStartup();
-            await ShellUpdateInstaller.ConfirmDesktopReadyAsync();
+            if (!await ShellUpdateInstaller.ConfirmDesktopReadyAsync())
+            {
+                Program.Startup.Trace("restart-unconfirmed");
+                viewModel.StatusMessage = viewModel.ActionStatusMessage =
+                    "The desktop opened, but the updater could not confirm the restart. The backup was retained.";
+            }
             Program.Startup.MarkReady();
         }
         catch (Exception ex)

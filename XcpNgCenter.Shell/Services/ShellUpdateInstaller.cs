@@ -548,9 +548,9 @@ public sealed partial class ShellUpdateInstaller
             if (!PathEquals(Environment.ProcessPath ?? string.Empty, stagedExecutable))
                 throw new InvalidDataException("The update restart helper is not running from the prepared package.");
 
+            var decision = GetBrokerAcknowledgementPath(manifest.CacheRoot, updateRoot);
             validatedContext = true;
-            if (!string.IsNullOrWhiteSpace(manifest.CacheRoot))
-                File.WriteAllText(GetBrokerStartedPath(manifest.CacheRoot, updateRoot), "ready");
+            File.WriteAllText(decision + ".started", "ready");
             reportProgress?.Invoke("Waiting for XCP-ng Center to close…");
             waitForExit(waitPid);
             reportProgress?.Invoke("Installing the update. XCP-ng Center will reopen automatically…");
@@ -580,7 +580,6 @@ public sealed partial class ShellUpdateInstaller
                 return true;
             }
 
-            var decision = GetBrokerAcknowledgementPath(manifest.CacheRoot!, updateRoot);
             File.WriteAllText(decision + (started ? ".accepted" : ".restore"), "");
             if (!started)
             {
@@ -967,7 +966,7 @@ public sealed partial class ShellUpdateInstaller
             if (errorMessage != null)
                 return 1;
 
-            var decision = GetBrokerAcknowledgementPath(manifest.CacheRoot!, updateRoot);
+            var decision = GetBrokerAcknowledgementPath(manifest.CacheRoot, updateRoot);
             var outcome = WaitForRestartDecision(decision, TimeSpan.FromMinutes(2));
             if (outcome == RestartDecision.Unknown)
             {

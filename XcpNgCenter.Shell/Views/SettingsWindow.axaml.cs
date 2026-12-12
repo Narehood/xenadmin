@@ -46,8 +46,14 @@ public partial class SettingsWindow : Window
             ComparePackage.IsEnabled = false;
             CompareProgress.IsVisible = true;
             IntegrityStatus.Text = "Checking application files…";
-            await using var stream = await files[0].OpenReadAsync();
-            _integrity = await Task.Run(() => DesktopDiagnostics.CompareZip(stream, AppContext.BaseDirectory, token), token);
+            using var file = files[0];
+            var path = ShellFilePicker.LocalPathOrNull(file);
+            if (path == null)
+            {
+                IntegrityStatus.Text = "Save the ZIP locally before comparing it.";
+                return;
+            }
+            _integrity = await Task.Run(() => DesktopDiagnostics.CompareLocalZip(path, AppContext.BaseDirectory, token), token);
             IntegrityStatus.Text = _integrity.ToString();
         }
         catch (OperationCanceledException) { }
