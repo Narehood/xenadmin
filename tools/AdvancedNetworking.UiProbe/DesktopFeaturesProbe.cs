@@ -80,10 +80,19 @@ sealed partial class ProbeApp
                     await Capture(window, mode.ToString());
                     window.Close();
                 }
-                var schedule = new SnapshotScheduleWindow();
+                var schedule = new SnapshotScheduleWindow
+                {
+                    ValidateCreation = name => name == "Nightly" ? "Name already in use." : null
+                };
                 await ShowOffscreen(schedule);
                 schedule.FindControl<ComboBox>("Frequency")!.SelectedIndex = 2;
                 Require(schedule.FindControl<StackPanel>("DayPanel")!.IsEffectivelyVisible, "Weekly schedule exposes day picker");
+                schedule.FindControl<TextBox>("PolicyName")!.Text = " Nightly ";
+                schedule.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault)
+                    .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Require(schedule.IsVisible && schedule.FindControl<TextBlock>("Validation")!.Text == "Name already in use."
+                    && schedule.FindControl<ComboBox>("Frequency")!.SelectedIndex == 2,
+                    "Duplicate schedule stays editable with the weekly settings preserved");
                 await Capture(schedule, "weekly");
                 schedule.Close();
                 var trust = new CertificateTrustWindow(new CertificateTrustRequest
@@ -115,11 +124,32 @@ sealed partial class ProbeApp
 
                 foreach (var behavior in new[] { "exit", "timeout", "ready" })
                 {
-                    var info = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true };
+                    var info = new ProcessStartInfo(Environment.ProcessPath!)
+                    {
+                        UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true
+                    };
                     info.ArgumentList.Add("--restart-child");
                     info.ArgumentList.Add(behavior);
-                    var started = await ShellUpdateInstaller.StartAndVerifyAsync(info,
+                    using var child = new Process { StartInfo = info };
+                    var started = await ShellUpdateInstaller.StartAndVerifyAsync(child,
                         TimeSpan.FromSeconds(behavior == "timeout" ? 1 : 10));
+                    if (started)
+                    {
+                        try
+                        {
+                            await child.StandardInput.WriteLineAsync("verified");
+                            await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                            Require(child.ExitCode == 0, "Ready child received the verification acknowledgement");
+                        }
+                        finally
+                        {
+                            if (!child.HasExited)
+                            {
+                                child.Kill(entireProcessTree: true);
+                                await child.WaitForExitAsync();
+                            }
+                        }
+                    }
                     Require(started == (behavior == "ready"), $"Updater verifies child behavior {behavior}");
                 }
                 File.WriteAllLines(Path.Combine(Evidence, "results.log"), checks);

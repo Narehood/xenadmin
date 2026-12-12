@@ -82,15 +82,14 @@ public sealed partial class ShellUpdateInstaller
     private sealed class RestartStateUnknownException(Exception error)
         : IOException("Could not confirm that the updated process stopped. The backup was retained.", error);
 
-    internal static async Task<bool> StartAndVerifyAsync(ProcessStartInfo info, TimeSpan timeout)
+    internal static async Task<bool> StartAndVerifyAsync(Process child, TimeSpan timeout)
     {
         var id = Guid.NewGuid().ToString("N");
-        info.Environment[PipeVariable] = id;
+        child.StartInfo.Environment[PipeVariable] = id;
         using var pipe = new NamedPipeServerStream("xcpng-" + id, PipeDirection.In, 1,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         using var deadline = new CancellationTokenSource(timeout);
-        using var child = Process.Start(info);
-        if (child == null) return false;
+        if (!child.Start()) return false;
         try
         {
             child.EnableRaisingEvents = true;

@@ -74,6 +74,6 @@
 		<Error Condition="!Exists('$(WinDir)\System32\mstscax.dll')" Text="Building the classic client requires the Windows Remote Desktop ActiveX control." />
 		<Exec Condition="'$(_AxImpExe)' != ''" Command="&quot;$(_AxImpExe)&quot; &quot;$(WinDir)\System32\mstscax.dll&quot;" WorkingDirectory="$(ProjectDir)RDP" />
 		<!-- Windows PowerShell exposes the Framework importer even without the SDK command-line tools. -->
-		<Exec Condition="'$(_AxImpExe)' == ''" Command="&quot;$(WinDir)\System32\WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -File &quot;$(ProjectDir)..\scripts\Import-RdpControl.ps1&quot;" />
+		<Exec Condition="'$(_AxImpExe)' == ''" Command="&quot;$(WinDir)\System32\WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File &quot;$(ProjectDir)..\scripts\Import-RdpControl.ps1&quot;" />
 	</Target>
 </Project>

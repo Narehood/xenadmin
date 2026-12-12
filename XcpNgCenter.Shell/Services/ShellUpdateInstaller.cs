@@ -1138,7 +1138,8 @@ public sealed partial class ShellUpdateInstaller
                 using var previous = Process.Start(startInfo);
                 return previous != null;
             }
-            return StartAndVerifyAsync(startInfo, TimeSpan.FromSeconds(90)).GetAwaiter().GetResult();
+            using var child = new Process { StartInfo = startInfo };
+            return StartAndVerifyAsync(child, TimeSpan.FromSeconds(90)).GetAwaiter().GetResult();
         }
         catch (Exception ex) when (ex is not RestartStateUnknownException)
         {

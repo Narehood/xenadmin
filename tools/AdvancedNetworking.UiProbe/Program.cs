@@ -313,9 +313,9 @@ static class Program
             if (behavior == "exit") return 1;
             if (behavior == "timeout") { Thread.Sleep(15000); return 1; }
             Thread.Sleep(2500);
-            ShellUpdateInstaller.ConfirmDesktopReadyAsync().GetAwaiter().GetResult();
-            Thread.Sleep(500);
-            return 0;
+            if (!ShellUpdateInstaller.ConfirmDesktopReadyAsync().GetAwaiter().GetResult()) return 1;
+            // A slow test runner must have time to observe a live desktop.
+            return Console.ReadLine() == "verified" ? 0 : 1;
         }
         ProbeApp.DesktopFeaturesOnly = args.Contains("--desktop-features", StringComparer.Ordinal);
         if (ProbeApp.DesktopFeaturesOnly) ShellPaths.UseTemporaryProfile();
