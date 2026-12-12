@@ -4,6 +4,23 @@ Last updated: 2026-12-11 (local date). Initial review, remediation, and moderniz
 
 ## Start here
 
+### Desktop review follow-up (2026-12-11)
+
+Commit `625d2c8c5` compares ZIP names against an index of installed files.
+Windows diagnostics opens a local ZIP on the worker. Save a provider-only
+file locally first. The bulk confirmation shows ten rows and the count
+omitted. The restart broker now requires a cache path before it starts,
+and a timed-out restart stops the child process tree. A lost readiness
+signal leaves the desktop usable, records `restart-unconfirmed` and skips
+backup cleanup. The existing credential lock retries for five seconds.
+
+All 1,237 Release shell tests, both sets of 160 shared tests and the 27
+Windows desktop checks passed. A real Windows launch in a temporary profile
+with no listening broker reached `post-window-startup` and closed normally.
+A separate timeout test stopped a synthetic child and its worker. Comparing
+the previous Windows ZIP with its staging folder matched all 250 files.
+An elevated update on an installed copy remains untested.
+
 ### Animated startup banner (2026-12-11)
 
 The Avalonia splash in `4ec4230d0` (Windows build `2026.12.11.4`) draws a clockwise
