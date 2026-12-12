@@ -4,6 +4,23 @@ Last updated: 2026-12-11 (local date). Initial review, remediation, and moderniz
 
 ## Start here
 
+### Batch recovery and desktop review (2026-12-11)
+
+Commit `24a9e8faf` keeps the viewer open when a user reconnects to the
+same console. Bulk starts now await an approved HA tolerance change and
+the retried start before recording the row result. Schedule creation
+checks permission and name conflicts in the editor and after confirmation.
+Commit `0860d18d1` adds explicit acknowledgement and child exit checks to
+the restart probe. The Windows PowerShell fallback importer uses
+`RemoteSigned` for its process only.
+
+The Release shell suite passed 1,244 tests, both shared targets passed
+160 tests each and all 29 Windows desktop checks passed. The WinForms
+Release build used the fallback importer with a restricted parent process
+and finished without warnings or errors. A timeout stopped both the
+synthetic restart and its worker. HA recovery, console policy and schedule
+validation used synthetic data. Live pool behavior remains unverified.
+
 ### Desktop review follow-up (2026-12-11)
 
 Commit `625d2c8c5` compares ZIP names against an index of installed files.

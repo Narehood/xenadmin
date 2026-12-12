@@ -24,9 +24,11 @@ separate check before drawing conclusions about available capacity.
 ## Run a batch
 
 Open **Bulk VMs**, check the target VMs and choose Start, Shut down or Reboot.
-Selection persists as you filter the list. Check the complete confirmation
-list, including the pool and VM UUID when visible. Hidden VM names must be
-enabled before reviewing a batch. The shell checks each VM again immediately
+Selection persists as you filter the list. Clear the filter and review all
+checked rows, including the pool and VM UUID when visible, before applying
+the action. The confirmation shows the first ten VMs and a count of any
+others. Cancel to return to the list and review or change the selection.
+Enable VM names before reviewing a batch. The shell checks each VM again immediately
 before dispatch and skips changed, locked, duplicate or ineligible targets.
 Start applies to halted VMs. Shutdown and reboot request clean guest operations.
 The shell never escalates to a forced power action.
@@ -62,9 +64,10 @@ and background update checks paused. See [Windows startup](windows-startup.md)
 for the diagnostics export and ZIP comparison.
 
 The updater waits up to 90 seconds for the new desktop to signal readiness.
-If it fails to open or exits too soon, the installer restores the replaced files
-from its backup, removes files it just added, and asks the original user's
-restart helper to reopen the previous version. A timeout stops only the newly
-launched child. If the helper disappears or cannot confirm that the child
-stopped, the backup stays in staging. A crash after readiness, a forced system
-shutdown or a failed disk write can require manual re-extraction.
+Even if a window appears, a missing signal can cause the restart helper to
+stop the new process and its children at the deadline. If startup fails or
+the desktop exits before confirmation, the installer restores replaced files,
+removes files it added and asks the helper to reopen the previous version.
+If the helper disappears or cannot confirm that the process stopped, the
+backup stays in staging. A crash after readiness, a forced system shutdown
+or a failed disk write can require manual re-extraction.
