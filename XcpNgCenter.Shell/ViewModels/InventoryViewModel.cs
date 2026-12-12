@@ -170,7 +170,7 @@ public sealed partial class InventoryViewModel : ObservableObject
         try
         {
             var success = await BulkVmOperations.RunAsync(rows, operation, row => row.CurrentVm(),
-                (vm, op) => ShellActionRunner.RunAndWaitAsync(BulkVmOperations.Create(vm, op)),
+                BulkVmOperations.RunActionAsync,
                 count => { Completed = count; Status = $"{label} · {count} of {Total}"; }, stop.Token);
             Status = $"{success} completed · {Completed - success} failed or skipped · {Total - Completed} not started";
             ClearSelection();

@@ -1576,7 +1576,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(HasAnyNetworkContent));
     }
 
-    private void RefreshConsoleProperties(InfraTreeNode? node)
+    private void RefreshConsoleProperties(InfraTreeNode? node, bool reconnect = false)
     {
         ConsoleTotals.Clear();
         ConsoleItems.Clear();
@@ -1590,7 +1590,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         ConsoleStatusMessage = summary.StatusMessage;
         ConsolePlaceholderMessage = summary.PlaceholderMessage;
         SyncLiveConsole(ConsoleSessionSyncPolicy.ViewerActive(SelectedDetailTabIndex, IsConsolePoppedOut)
-            ? summary.LiveTarget : null);
+            ? summary.LiveTarget : null, reconnect);
     }
 
     private void RefreshSnapshotProperties()
@@ -1656,7 +1656,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             SnapshotStatusMessage = "No snapshots yet — take one to start a tree.";
     }
 
-    private void SyncLiveConsole(LiveRfbTarget? target)
+    private void SyncLiveConsole(LiveRfbTarget? target, bool reconnect = false)
     {
         if (target is not { } live)
         {
@@ -1683,21 +1683,20 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // Guest VM reboots: reconnect when the RFB target changes (new console / new
         // domid) or the transport drops, so the last pre-reboot frame is not left frozen.
         // Host control-domain: never retry the same key after drop — holding HTTP CONNECT
-        // stalls host reboot/shutdown. Callers that want a fresh host session still clear
-        // _activeConsoleKey first (selection change, power-op done).
+        // stalls host reboot/shutdown. Manual reconnect replaces the transport
+        // without clearing the key so the same target keeps its pop-out.
         var sameTarget = string.Equals(_activeConsoleKey, key, StringComparison.Ordinal);
         if (!ConsoleSessionSyncPolicy.ShouldReplaceSession(
                 _activeConsoleKey,
                 key,
                 _consoleSession.IsConnected,
                 _consoleSession.IsConnecting,
-                live.IsControlDomain))
+                live.IsControlDomain,
+                reconnect,
+                _guestConsoleRetry.IsPending))
         {
             return;
         }
-
-        if (sameTarget && _guestConsoleRetry.IsPending)
-            return;
 
         _guestConsoleRetry.Cancel();
         if (!sameTarget)
@@ -1768,8 +1767,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void ReconnectConsole()
     {
-        SyncLiveConsole(null);
-        RefreshConsoleProperties(SelectedInfraNode ?? _pinnedInfraNode);
+        RefreshConsoleProperties(SelectedInfraNode ?? _pinnedInfraNode, reconnect: true);
     }
 
     [RelayCommand]

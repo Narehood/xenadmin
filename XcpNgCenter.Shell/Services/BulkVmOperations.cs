@@ -23,13 +23,30 @@ internal static class BulkVmOperations
         };
     }
 
-    internal static AsyncAction Create(VM vm, Operation op) => op switch
+    internal static Task<bool> RunActionAsync(VM vm, Operation op) => op switch
     {
-        Operation.Start => new VMStartAction(vm, ShellVmHaPrompt.WarningDialogHAInvalidConfig, ShellVmHaPrompt.StartDiagnosisForm),
-        Operation.Shutdown => new VMCleanShutdown(vm),
-        Operation.Reboot => new VMCleanReboot(vm),
+        Operation.Start => StartWithRecoveryAsync(
+            defer => new VMStartAction(vm, ShellVmHaPrompt.WarningDialogHAInvalidConfig,
+                (start, failure) => ShellVmHaPrompt.Diagnose(start, failure, defer)),
+            action => ShellActionRunner.RunAndWaitAsync(action)),
+        Operation.Shutdown => ShellActionRunner.RunAndWaitAsync(new VMCleanShutdown(vm)),
+        Operation.Reboot => ShellActionRunner.RunAndWaitAsync(new VMCleanReboot(vm)),
         _ => throw new ArgumentOutOfRangeException(nameof(op))
     };
+
+    internal static async Task<bool> StartWithRecoveryAsync(
+        Func<Action<AsyncAction>, AsyncAction> createStart, Func<AsyncAction, Task<bool>> run)
+    {
+        // VMStartAction reports the original failure even after the user agrees
+        // to lower HA tolerance. Finish that action before running its recovery.
+        while (true)
+        {
+            AsyncAction? recovery = null;
+            var start = createStart(approved => recovery = approved);
+            if (await run(start)) return true;
+            if (recovery == null || !await run(recovery)) return false;
+        }
+    }
 
     internal static async Task<int> RunAsync(IReadOnlyList<InventoryRow> rows, Operation op,
         Func<InventoryRow, VM?> resolve, Func<VM, Operation, Task<bool>> run,

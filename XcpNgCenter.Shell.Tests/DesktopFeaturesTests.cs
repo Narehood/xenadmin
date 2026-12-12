@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.IO.Pipes;
+using XenAdmin.Actions;
 using XenAdmin.Core;
 using XenAPI;
 using XcpNgCenter.Shell.Services;
@@ -124,6 +125,19 @@ public sealed class DesktopFeaturesTests : IDisposable
     public void HiddenConsoleDoesNotKeepTunnelOpen(int tab, bool detached, bool active) =>
         Assert.Equal(active, ConsoleSessionSyncPolicy.ViewerActive(tab, detached));
 
+    [Fact]
+    public void SnapshotCreationRechecksPermissionsAndNamesWhenTheCacheChanges()
+    {
+        var vm = new VM { allowed_operations = [vm_operations.snapshot] };
+        var policies = new List<VMSS>();
+        Assert.Null(SnapshotSchedule.CreationError(vm, policies, "Nightly"));
+        policies.Add(new VMSS { name_label = "nightly" });
+        Assert.Contains("already exists", SnapshotSchedule.CreationError(vm, policies, "Nightly"));
+        vm.allowed_operations = [];
+        Assert.Contains("no longer permits", SnapshotSchedule.CreationError(vm, policies, "Weekly"));
+        Assert.NotNull(SnapshotSchedule.CreationError(null, policies, "Weekly"));
+    }
+
     [Theory]
     [InlineData(vmss_frequency.hourly, 1)]
     [InlineData(vmss_frequency.daily, 2)]
@@ -195,6 +209,47 @@ public sealed class DesktopFeaturesTests : IDisposable
         Assert.EndsWith("and 4990 more", preview);
         Assert.True(preview.Length < 1000);
         Assert.DoesNotContain("more", InventoryViewModel.DescribeSelection(rows[..10]));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task BulkStartWaitsForApprovedHaChangeAndUsesRetryResult(bool lowered, bool retrySucceeded)
+    {
+        using var connection = new XenAdmin.Network.XenConnection();
+        AsyncAction ActionFor(string title) => new DelegatedAsyncAction(connection, title, null, null, _ => { }, true);
+        var change = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retry = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = 0;
+        Action<AsyncAction>? approve = null;
+        var operation = BulkVmOperations.StartWithRecoveryAsync(defer =>
+        {
+            approve = defer;
+            return ActionFor("start");
+        }, action =>
+        {
+            if (action.Title == "lower") return change.Task;
+            if (++attempts == 1)
+            {
+                approve!(ActionFor("lower"));
+                return Task.FromResult(false);
+            }
+            retryStarted.SetResult();
+            return retry.Task;
+        });
+        Assert.False(operation.IsCompleted);
+        Assert.Equal(1, attempts);
+        change.SetResult(lowered);
+        if (lowered)
+        {
+            await retryStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.False(operation.IsCompleted);
+            retry.SetResult(retrySucceeded);
+        }
+        Assert.Equal(lowered && retrySucceeded, await operation);
+        Assert.Equal(lowered ? 2 : 1, attempts);
     }
 
     [Fact]

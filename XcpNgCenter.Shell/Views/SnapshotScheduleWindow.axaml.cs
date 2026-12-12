@@ -7,6 +7,8 @@ namespace XcpNgCenter.Shell.Views;
 
 public partial class SnapshotScheduleWindow : Window
 {
+    internal Func<string, string?>? ValidateCreation { get; init; }
+
     public SnapshotScheduleWindow()
     {
         InitializeComponent();
@@ -37,11 +39,18 @@ public partial class SnapshotScheduleWindow : Window
             PolicyName.Focus();
             return;
         }
+        var name = PolicyName.Text.Trim();
+        if (ValidateCreation?.Invoke(name) is { } error)
+        {
+            Validation.Text = error;
+            PolicyName.Focus();
+            return;
+        }
         var frequency = Frequency.SelectedIndex switch
         {
             0 => vmss_frequency.hourly, 1 => vmss_frequency.daily, _ => vmss_frequency.weekly
         };
-        Close(new SnapshotSchedule(PolicyName.Text.Trim(), frequency, Hour.SelectedIndex,
+        Close(new SnapshotSchedule(name, frequency, Hour.SelectedIndex,
             Minute.SelectedIndex * 15, (DayOfWeek)Day.SelectedIndex, Retention.SelectedIndex + 1));
     }
 }

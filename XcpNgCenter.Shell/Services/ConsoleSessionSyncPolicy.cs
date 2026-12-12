@@ -39,15 +39,17 @@ public static class ConsoleSessionSyncPolicy
         string candidateKey,
         bool sessionConnected,
         bool sessionConnecting,
-        bool isControlDomain)
+        bool isControlDomain,
+        bool reconnect = false,
+        bool retryPending = false)
     {
         if (string.IsNullOrEmpty(candidateKey))
             return false;
 
-        if (!string.Equals(activeKey, candidateKey, StringComparison.Ordinal))
+        if (reconnect || !string.Equals(activeKey, candidateKey, StringComparison.Ordinal))
             return true;
 
-        if (sessionConnected || sessionConnecting)
+        if (sessionConnected || sessionConnecting || retryPending)
             return false;
 
         // Same console target, transport is dead. Retry guests so a reboot does not

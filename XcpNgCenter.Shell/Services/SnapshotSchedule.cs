@@ -14,6 +14,15 @@ internal sealed record SnapshotSchedule(string Name, vmss_frequency Frequency, i
     internal static bool HasPolicy(VM vm) => vm.snapshot_schedule?.opaque_ref is { Length: > 0 } value
         && value != "OpaqueRef:NULL";
 
+    internal static string? CreationError(VM? vm, IEnumerable<VMSS> policies, string name)
+    {
+        if (vm?.allowed_operations?.Contains(vm_operations.snapshot) != true)
+            return "This VM no longer permits disk snapshots.";
+        if (policies.Any(p => string.Equals(p.name_label, name, StringComparison.OrdinalIgnoreCase)))
+            return "A schedule with this name already exists. Choose another name.";
+        return null;
+    }
+
     internal static string Describe(VMSS policy)
     {
         var schedule = policy.schedule;

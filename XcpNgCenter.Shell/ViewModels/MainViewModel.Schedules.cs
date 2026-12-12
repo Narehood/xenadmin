@@ -59,7 +59,12 @@ public partial class MainViewModel
             VMSS? policy = null;
             if (previous == null)
             {
-                var schedule = await new SnapshotScheduleWindow().ShowDialog<SnapshotSchedule?>(owner);
+                var editor = new SnapshotScheduleWindow
+                {
+                    ValidateCreation = label => SnapshotSchedule.CreationError(
+                        conn.Resolve(new XenRef<VM>(reference)), conn.Cache.VMSSs, label)
+                };
+                var schedule = await editor.ShowDialog<SnapshotSchedule?>(owner);
                 if (schedule == null) return;
                 policy = schedule.Build(vm);
             }
@@ -89,10 +94,9 @@ public partial class MainViewModel
             }
             else
             {
-                if (current.allowed_operations?.Contains(vm_operations.snapshot) != true)
-                    throw new InvalidOperationException("This VM no longer permits disk snapshots.");
-                if (conn.Cache.VMSSs.Any(p => string.Equals(p.name_label, policy!.name_label, StringComparison.OrdinalIgnoreCase)))
-                    throw new InvalidOperationException("A schedule with this name already exists. Choose another name.");
+                // Another operator can change the VM or add a policy during confirmation.
+                if (SnapshotSchedule.CreationError(current, conn.Cache.VMSSs, policy!.name_label) is { } error)
+                    throw new InvalidOperationException(error);
                 action = new CreateVMPolicy(policy!, [current], runNow: false);
             }
             var ok = await ShellActionRunner.RunAndWaitAsync(action);
