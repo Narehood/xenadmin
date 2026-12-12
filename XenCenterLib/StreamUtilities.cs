@@ -78,26 +78,34 @@ namespace XenCenterLib
 
         /// <summary>
         /// Perform a copy of the contents of one stream class to another in a buffered fashion
-        /// 
-        /// Buffer size is a hard-coded 2Mb
         /// </summary>
         /// <param name="inputData">Source data</param>
         /// <param name="outputData">Target stream</param>
         public static void BufferedStreamCopy(Stream inputData, Stream outputData)
+            => BufferedStreamCopy(inputData, outputData, null);
+
+        internal static void BufferedStreamCopy(Stream inputData, Stream outputData, Action checkCancellation)
         {
-            if( inputData == null)
-                throw new ArgumentNullException("inputData", "BufferedStreamCopy argument cannot be null");
+            if (inputData == null)
+                throw new ArgumentNullException(nameof(inputData));
 
             if (outputData == null)
-                throw new ArgumentNullException("outputData", "BufferedStreamCopy argument cannot be null");
+                throw new ArgumentNullException(nameof(outputData));
 
-            const long bufferSize = 2*1024*1024;
-
-            byte[] buffer = new byte[bufferSize];
-            int n;
-            while ((n = inputData.Read(buffer, 0, buffer.Length)) > 0)
+            const int bufferSize = 64 * 1024;
+            if (checkCancellation == null)
+                inputData.CopyTo(outputData, bufferSize);
+            else
             {
-                outputData.Write(buffer, 0, n);
+                var buffer = new byte[bufferSize];
+                while (true)
+                {
+                    checkCancellation();
+                    var n = inputData.Read(buffer, 0, buffer.Length);
+                    if (n == 0)
+                        break;
+                    outputData.Write(buffer, 0, n);
+                }
             }
 
             outputData.Flush();
@@ -140,9 +148,9 @@ namespace XenCenterLib
 
         public static bool VerifyAgainstDigest(Stream stream, long limit, string algorithmName, byte[] digest, X509Certificate2 certificate = null)
         {
-            int bytesRead = 0;
-            long offset = 0;
-            byte[] buffer = new byte[2 * 1024 * 1024];
+            if (limit < 0)
+                throw new ArgumentOutOfRangeException(nameof(limit));
+            byte[] buffer = new byte[64 * 1024];
 
             using (var hashAlgorithm = CreateHashAlgorithm(algorithmName))
             {
@@ -150,30 +158,16 @@ namespace XenCenterLib
                 if (hashAlgorithm == null)
                     throw new NotSupportedException($"{algorithmName} is not a valid hash algorithm");
 
-                while (offset < limit)
+                // Consume exactly this entry, even on streams that return short reads.
+                while (limit > 0)
                 {
-                    bytesRead = stream.Read(buffer, 0, buffer.Length);
-
-                    if (bytesRead <= 0)
-                        break;
-
-                    if (offset + bytesRead < limit)
-                    {
-                        // This is not the last block. Compute the partial hash.
-                        hashAlgorithm.TransformBlock(buffer, 0, bytesRead, buffer, 0);
-                    }
-
-                    offset += bytesRead;
+                    var count = stream.Read(buffer, 0, (int)Math.Min(limit, buffer.Length));
+                    if (count == 0)
+                        return false;
+                    hashAlgorithm.TransformBlock(buffer, 0, count, buffer, 0);
+                    limit -= count;
                 }
-
-                // It is necessary to call TransformBlock at least once and TransformFinalBlock only once before getting the hash.
-                // If only the last buffer had content, then TransformBlock would not have been called at least once.
-                // So, split the last buffer and hash it even if it is empty.
-                // Note: TransformBlock will accept an "inputCount" that is zero.
-                hashAlgorithm.TransformBlock(buffer, 0, bytesRead / 2, buffer, 0);
-
-                // Compute the final hash.
-                hashAlgorithm.TransformFinalBlock(buffer, bytesRead / 2, bytesRead / 2 + bytesRead % 2);
+                hashAlgorithm.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
 
                 if (certificate == null)
                     return digest.SequenceEqual(hashAlgorithm.Hash);

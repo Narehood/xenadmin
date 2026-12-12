@@ -548,12 +548,15 @@ public sealed partial class ShellUpdateInstaller
             if (!PathEquals(Environment.ProcessPath ?? string.Empty, stagedExecutable))
                 throw new InvalidDataException("The update restart helper is not running from the prepared package.");
 
+            var decision = GetBrokerAcknowledgementPath(manifest.CacheRoot, updateRoot);
             validatedContext = true;
-            if (!string.IsNullOrWhiteSpace(manifest.CacheRoot))
-                File.WriteAllText(GetBrokerStartedPath(manifest.CacheRoot, updateRoot), "ready");
+            File.WriteAllText(decision + ".started", "ready");
             reportProgress?.Invoke("Waiting for XCP-ng Center to close…");
             waitForExit(waitPid);
             reportProgress?.Invoke("Installing the update. XCP-ng Center will reopen automatically…");
+            // The installer may still be replacing files if the wait fails.
+            // Never try to start a partially applied build on a timeout.
+            validatedContext = false;
             var result = WaitForUpdateResult(updateRoot);
             if (string.IsNullOrWhiteSpace(result.ErrorMessage)
                 && !string.Equals(result.Version, manifest.Version, StringComparison.Ordinal))
@@ -563,17 +566,33 @@ public sealed partial class ShellUpdateInstaller
             var executable = Path.Combine(installDirectory, GetExecutableName(OperatingSystem.IsWindows()));
             reportProgress?.Invoke(string.IsNullOrWhiteSpace(result.ErrorMessage)
                 ? "Reopening XCP-ng Center…" : result.ErrorMessage);
-            if (!restartApplication(
+            // From here on, a failed health check must never cause a blind second
+            // launch of the very same build. Only reopen after a confirmed restore.
+            var started = restartApplication(
                     executable,
                     installDirectory,
                     updateRoot,
                     result.Version,
-                    result.ErrorMessage))
+                    result.ErrorMessage);
+            if (result.ErrorMessage != null)
             {
-                throw new InvalidOperationException("XCP-ng Center could not be restarted after the update.");
+                exitCode = 1;
+                return true;
             }
 
-            exitCode = string.IsNullOrWhiteSpace(result.ErrorMessage) ? 0 : 1;
+            File.WriteAllText(decision + (started ? ".accepted" : ".restore"), "");
+            if (!started)
+            {
+                reportProgress?.Invoke("The new version did not open. Restoring the previous version…");
+                var restored = WaitForUpdateResult(updateRoot, RestoreResult);
+                if (restored.ErrorMessage != null)
+                    throw new IOException(restored.ErrorMessage);
+                const string message = "The updated desktop failed to start. The previous version was restored.";
+                reportProgress?.Invoke(message);
+                if (!restartApplication(executable, installDirectory, updateRoot, string.Empty, message))
+                    throw new IOException(message + " Reopen XCP-ng Center manually.");
+            }
+            exitCode = started ? 0 : 1;
         }
         catch (Exception ex)
         {
@@ -619,6 +638,8 @@ public sealed partial class ShellUpdateInstaller
         var validatedContext = false;
         try
         {
+            if (!deferRestart && IsCurrentProcessElevated())
+                throw new InvalidDataException("An elevated update requires the original user's restart helper.");
             var waitPidText = GetArgumentValue(args, WaitPidArgument)
                 ?? throw new InvalidDataException("The update helper is missing the parent process ID.");
             if (!int.TryParse(waitPidText, out waitPid) || waitPid <= 0 || waitPid == Environment.ProcessId)
@@ -720,7 +741,7 @@ public sealed partial class ShellUpdateInstaller
 
         foreach (var cleanupDirectory in cleanupDirectories)
             if (!string.IsNullOrWhiteSpace(cleanupDirectory) && IsSafeCleanupDirectory(cleanupDirectory))
-                ScheduleCleanup(cleanupDirectory);
+                PendingCleanup.Add(cleanupDirectory);
 
         return remaining.ToArray();
     }
@@ -911,6 +932,7 @@ public sealed partial class ShellUpdateInstaller
             throw new InvalidDataException("The update helper is not running from the prepared package.");
 
         string? errorMessage = null;
+        Action? rollback = null;
         try
         {
             // A failed broker launch must not leave an installer armed to run when
@@ -920,7 +942,7 @@ public sealed partial class ShellUpdateInstaller
             WaitForProcessExit(waitPid);
             if (!Version.TryParse(manifest.Version, out var expectedVersion))
                 throw new InvalidDataException("The prepared update version is invalid.");
-            ApplyPayload(payloadDirectory, installDirectory, Path.Combine(updateRoot, "backup"), expectedVersion);
+            rollback = ApplyPayload(payloadDirectory, installDirectory, Path.Combine(updateRoot, "backup"), expectedVersion);
             ClearStickyUpdateError();
         }
         catch (Exception ex)
@@ -937,21 +959,60 @@ public sealed partial class ShellUpdateInstaller
         if (deferRestart)
         {
             if (!TryWriteUpdateResult(updateRoot, manifest.Version, errorMessage))
-                return 1;
-            if (errorMessage == null)
             {
-                try { StartProtectedCleanup(installDirectory, updateRoot); }
-                catch (Exception ex) { Trace.WriteLine($"Could not schedule update staging cleanup: {ex}"); }
+                rollback?.Invoke();
+                return 1;
             }
-            return errorMessage == null ? 0 : 1;
+            if (errorMessage != null)
+                return 1;
+
+            var decision = GetBrokerAcknowledgementPath(manifest.CacheRoot, updateRoot);
+            var outcome = WaitForRestartDecision(decision, TimeSpan.FromMinutes(2));
+            if (outcome == RestartDecision.Unknown)
+            {
+                // A lost broker cannot tell us whether a user is already working in
+                // the new process. Leave the installation and backup intact.
+                WriteApplyFailure(updateRoot, "Restart could not be confirmed. The update backup was retained.");
+                return 1;
+            }
+            if (outcome == RestartDecision.Restore)
+            {
+                try
+                {
+                    rollback!();
+                    WriteApplyFailure(updateRoot, "The updated desktop failed to start. The previous version was restored.");
+                    TryWriteUpdateResult(updateRoot, manifest.Version, null, RestoreResult);
+                }
+                catch (Exception ex)
+                {
+                    var message = $"Rollback was incomplete. Keep the backup in {updateRoot}. {ex.Message}";
+                    WriteApplyFailure(updateRoot, message);
+                    TryWriteUpdateResult(updateRoot, manifest.Version, message, RestoreResult);
+                }
+                return 1;
+            }
+
+            TryWriteAllText(Path.Combine(updateRoot, CommitMarker), "ready");
+            try { StartProtectedCleanup(installDirectory, updateRoot); }
+            catch (Exception ex) { Trace.WriteLine($"Could not schedule update staging cleanup: {ex}"); }
+            return 0;
         }
 
         if (!TryRestartApplication(installedExecutable, installDirectory, updateRoot, manifest.Version, errorMessage))
+        {
+            if (rollback != null)
+            {
+                rollback();
+                TryRestartApplication(installedExecutable, installDirectory, updateRoot, string.Empty,
+                    "The updated desktop failed to start. The previous version was restored.");
+            }
             return 1;
+        }
+        if (errorMessage == null) TryWriteAllText(Path.Combine(updateRoot, CommitMarker), "ready");
         return errorMessage == null ? 0 : 1;
     }
 
-    internal static void ApplyPayload(
+    internal static Action ApplyPayload(
         string payloadDirectory,
         string installDirectory,
         string backupDirectory,
@@ -996,31 +1057,41 @@ public sealed partial class ShellUpdateInstaller
                 CopyFileAtomicallyWithRetry(source, target);
                 applied.Add(relative);
             }
+            return Restore;
         }
-        catch
+        catch (Exception installError)
         {
+            try { Restore(); }
+            catch (Exception restoreError) { throw new AggregateException(installError, restoreError); }
+            throw;
+        }
+
+        // Only restore paths captured by this verified apply process. The original
+        // user's broker can request a rollback but cannot provide a file list.
+        void Restore()
+        {
+            List<Exception> errors = [];
             foreach (var relative in Enumerable.Reverse(applied))
             {
                 try
                 {
                     var target = ArchivePath.GetSafeExtractPath(installDirectory, relative);
+                    RejectPathLinks(target);
                     if (existing.Contains(relative))
                     {
                         var backup = ArchivePath.GetSafeExtractPath(backupDirectory, relative);
+                        RejectPathLinks(backup);
                         CopyFileAtomicallyWithRetry(backup, target);
                     }
                     else
                     {
-                        TryDeleteFile(target);
+                        File.Delete(target);
                     }
                 }
-                catch
-                {
-                    // Continue restoring every file; the original exception is more useful to the user.
-                }
+                catch (Exception ex) { errors.Add(ex); }
             }
-
-            throw;
+            if (errors.Count != 0)
+                throw new AggregateException("Some application files could not be restored.", errors);
         }
     }
 
@@ -1061,10 +1132,16 @@ public sealed partial class ShellUpdateInstaller
                 startInfo.ArgumentList.Add(errorMessage);
             }
 
-            using var process = Process.Start(startInfo);
-            return process != null && !process.WaitForExit(2000);
+            if (errorMessage != null)
+            {
+                // The previous version may predate the readiness protocol.
+                using var previous = Process.Start(startInfo);
+                return previous != null;
+            }
+            using var child = new Process { StartInfo = startInfo };
+            return StartAndVerifyAsync(child, TimeSpan.FromSeconds(90)).GetAwaiter().GetResult();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not RestartStateUnknownException)
         {
             Trace.WriteLine($"Could not restart XCP-ng Center after update: {ex}");
             return false;
@@ -1087,9 +1164,9 @@ public sealed partial class ShellUpdateInstaller
         Thread.Sleep(250);
     }
 
-    private static UpdateResult WaitForUpdateResult(string updateRoot)
+    private static UpdateResult WaitForUpdateResult(string updateRoot, string file = UpdateResultFileName)
     {
-        var path = Path.Combine(updateRoot, UpdateResultFileName);
+        var path = Path.Combine(updateRoot, file);
         for (var attempt = 0; attempt < 720; attempt++)
         {
             try
@@ -1116,11 +1193,11 @@ public sealed partial class ShellUpdateInstaller
         throw new TimeoutException("The elevated update helper did not report completion in time.");
     }
 
-    private static bool TryWriteUpdateResult(string updateRoot, string version, string? errorMessage)
+    private static bool TryWriteUpdateResult(string updateRoot, string version, string? errorMessage, string file = UpdateResultFileName)
     {
         try
         {
-            var path = Path.Combine(updateRoot, UpdateResultFileName);
+            var path = Path.Combine(updateRoot, file);
             var temporary = path + $".{Guid.NewGuid():N}.tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(new UpdateResult
             {

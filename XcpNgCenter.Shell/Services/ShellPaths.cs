@@ -8,13 +8,24 @@ public static class ShellPaths
 {
     public const string ProductFolderName = "XCP-ng Center Shell";
 
+    // Windows known folders ignore APPDATA overrides. A package smoke run must
+    // never unlock, reconnect to or write to the operator's actual profile.
+    private static string? _smokeRoot;
+    internal static bool IsDesktopSmoke => _smokeRoot != null;
+    internal static void UseTemporaryProfile() =>
+        _smokeRoot = Directory.CreateTempSubdirectory("xcpng-smoke-").FullName;
+
+    internal static string GetLogRoot() => Path.Combine(
+        _smokeRoot ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
+            Environment.SpecialFolderOption.DoNotVerify), "XCP-ng", ProductFolderName);
+
     /// <param name="ensureExists">
     /// When true (default), creates the directory. Prefer false from constructors that
     /// should not touch the filesystem until a save/key path runs.
     /// </param>
     public static string GetConfigRoot(bool ensureExists = true)
     {
-        var root = Path.Combine(GetPlatformConfigHome(), "XCP-ng", ProductFolderName);
+        var root = Path.Combine(_smokeRoot ?? GetPlatformConfigHome(), "XCP-ng", ProductFolderName);
         if (ensureExists)
             Directory.CreateDirectory(root);
         return root;
@@ -26,7 +37,7 @@ public static class ShellPaths
     /// </summary>
     public static string GetUpdateStagingRoot(bool ensureExists = true)
     {
-        var root = Path.Combine(GetPlatformLocalDataHome(), "XCP-ng", ProductFolderName, "Updates");
+        var root = Path.Combine(_smokeRoot ?? GetPlatformLocalDataHome(), "XCP-ng", ProductFolderName, "Updates");
         if (ensureExists)
             Directory.CreateDirectory(root);
         return root;

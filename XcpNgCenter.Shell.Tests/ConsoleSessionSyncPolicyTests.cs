@@ -80,6 +80,18 @@ public sealed class ConsoleSessionSyncPolicyTests
         Assert.Equal(expected, replace);
     }
 
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void ManualReconnectReplacesTransportWithoutClearingTheTarget(bool connected, bool pending, bool host)
+    {
+        const string key = "host|console|loc|1";
+        Assert.False(ConsoleSessionSyncPolicy.ShouldReplaceSession(key, key, connected, false, host, retryPending: pending));
+        Assert.True(ConsoleSessionSyncPolicy.ShouldReplaceSession(key, key, connected, false, host,
+            reconnect: true, retryPending: pending));
+    }
+
     [Fact]
     public void ShouldReplaceSession_DoesNotRetryHostConsoleAfterDom0TypedReboot()
     {

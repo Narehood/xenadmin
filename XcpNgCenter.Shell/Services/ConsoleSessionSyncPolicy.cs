@@ -8,6 +8,9 @@ namespace XcpNgCenter.Shell.Services;
 /// </summary>
 public static class ConsoleSessionSyncPolicy
 {
+    // Selecting a VM for storage, graphs or bulk actions must not open a console tunnel.
+    public static bool ViewerActive(int detailTab, bool poppedOut) => detailTab == 3 || poppedOut;
+
     public static string SessionKey(string hostname, string opaqueRef, string location, long domainId)
         => $"{hostname}|{opaqueRef}|{location}|{domainId}";
 
@@ -36,15 +39,17 @@ public static class ConsoleSessionSyncPolicy
         string candidateKey,
         bool sessionConnected,
         bool sessionConnecting,
-        bool isControlDomain)
+        bool isControlDomain,
+        bool reconnect = false,
+        bool retryPending = false)
     {
         if (string.IsNullOrEmpty(candidateKey))
             return false;
 
-        if (!string.Equals(activeKey, candidateKey, StringComparison.Ordinal))
+        if (reconnect || !string.Equals(activeKey, candidateKey, StringComparison.Ordinal))
             return true;
 
-        if (sessionConnected || sessionConnecting)
+        if (sessionConnected || sessionConnecting || retryPending)
             return false;
 
         // Same console target, transport is dead. Retry guests so a reboot does not

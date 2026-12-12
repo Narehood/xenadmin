@@ -90,6 +90,12 @@ jobs:
     needs: prepare
     if: ${{ inputs.attach_artifacts }}
     runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SIGN_WINDOWS: ${{ vars.WINDOWS_SIGNING_ENABLED || 'false' }}
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -103,18 +109,52 @@ jobs:
       - name: Restore locked source dependencies
         run: dotnet restore XcpNgCenter.Shell/XcpNgCenter.Shell.csproj --locked-mode
 
-      - name: Publish and package Avalonia shell (win-x64)
+      - name: Stage Windows release and select first-party binaries
         shell: pwsh
+        id: stage
         env:
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_REVISION: ${{ needs.prepare.outputs.revision }}
           RELEASE_CODENAME: ${{ needs.prepare.outputs.codename }}
-        run: ./scripts/Publish-Shell.ps1 -RuntimeIdentifier win-x64 -ArchivePath "dist/XcpNgCenter.Shell-win-x64-$env:RELEASE_VERSION.zip" -BuildRevision $env:RELEASE_REVISION -Codename $env:RELEASE_CODENAME -ReleaseVersion $env:RELEASE_VERSION
+        run: |
+          if ($env:SIGN_WINDOWS -notin @('', 'true', 'false')) { throw 'WINDOWS_SIGNING_ENABLED must be true or false.' }
+          ./scripts/Publish-Shell.ps1 -RuntimeIdentifier win-x64 -WindowsStagingDirectory artifacts/windows-release -BuildRevision $env:RELEASE_REVISION -Codename $env:RELEASE_CODENAME -ReleaseVersion $env:RELEASE_VERSION
+          $files = ./scripts/Get-WindowsSigningFiles.ps1 -PublishDirectory artifacts/windows-release
+          "files=$($files -join ',')" >> $env:GITHUB_OUTPUT
+
+      - name: Authenticate to Microsoft Artifact Signing
+        if: env.SIGN_WINDOWS == 'true'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign Windows application files
+        if: env.SIGN_WINDOWS == 'true'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.WINDOWS_SIGNING_PROFILE }}
+          files: ${{ steps.stage.outputs.files }}
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Verify signatures and package Windows release
+        shell: pwsh
+        run: |
+          if ($env:SIGN_WINDOWS -eq 'true') {
+            ./scripts/Get-WindowsSigningFiles.ps1 -PublishDirectory artifacts/windows-release -Verify
+          } else {
+            Write-Host '::notice::Windows signing is disabled. This ZIP contains unsigned app binaries.'
+          }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path 'artifacts/windows-release/*' -DestinationPath "dist/XcpNgCenter.Shell-win-x64-$env:RELEASE_VERSION.zip"
+          ./scripts/Test-WindowsInstall.ps1 -InstallDirectory artifacts/windows-release -ArchivePath "dist/XcpNgCenter.Shell-win-x64-$env:RELEASE_VERSION.zip"
 
       - name: Verify packaged Windows executable
-        env:
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-        run: python scripts/verify-shell-package.py --archive "dist/XcpNgCenter.Shell-win-x64-$env:RELEASE_VERSION.zip" --rid win-x64 --evidence-directory artifacts/smoke-windows
+        run: python scripts/verify-shell-package.py --archive "dist/XcpNgCenter.Shell-win-x64-$env:RELEASE_VERSION.zip" --rid win-x64 --evidence-directory artifacts/smoke-windows --desktop
 
       - name: Confirm checked-in lockfiles were preserved
         run: git diff --exit-code -- '*/packages.lock.json'

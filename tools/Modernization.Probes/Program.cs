@@ -41,7 +41,10 @@ try
         InfraTreeNode? tree = null;
         results.Add(Measure($"inventory-{hosts}hosts-{vms}vms", "one complete tree build", options,
             () => tree = InfrastructureTreeBuilder.Build(server, connection)));
-        var nodes = Flatten(tree!).ToArray();
+        var current = InfrastructureTreeBuilder.Build(server, connection);
+        results.Add(Measure($"refresh-{hosts}hosts-{vms}vms", "build and merge into the current tree", options,
+            () => current = InfrastructureTreeUpdater.Apply(current, InfrastructureTreeBuilder.Build(server, connection))));
+        var nodes = Flatten(current).ToArray();
         Require(nodes.Count(n => n.Kind == InfraNodeKind.Vm) == vms, "VMs were dropped or duplicated");
         Require(nodes.Count(n => n.Kind == InfraNodeKind.Host) == hosts, "Hosts were dropped or duplicated");
         Require(nodes.Count(n => n.Kind == InfraNodeKind.Storage) == hosts + 1, "SRs were dropped or duplicated");

@@ -40,6 +40,11 @@ public static class ShellVmHaPrompt
     }
 
     public static void StartDiagnosisForm(VMStartAbstractAction startAction, Failure failure)
+        => Diagnose(startAction, failure, null);
+
+    // A batch owns both the approved HA change and the retry. Standalone starts
+    // keep the original behavior of launching the retry from the HA action.
+    internal static void Diagnose(VMStartAbstractAction startAction, Failure failure, Action<AsyncAction>? deferRecovery)
     {
         if (failure.ErrorDescription.Count == 0)
             return;
@@ -103,9 +108,10 @@ public static class ShellVmHaPrompt
             session =>
             {
                 Pool.set_ha_host_failures_to_tolerate(session, pool.opaque_ref, newNtol);
-                startAction.Clone().RunAsync();
+                if (deferRecovery == null) startAction.Clone().RunAsync();
             });
-        action.RunAsync();
+        if (deferRecovery == null) action.RunAsync();
+        else deferRecovery(action);
     }
 
     private static void ShowHostBootReasons(VM vm, bool isStart)

@@ -252,6 +252,10 @@ namespace XenCenterLib
         /// <param name="inputPath">The input path</param>
         public static string ToLongWindowsPathUnchecked(string inputPath)
         {
+            if (Path.DirectorySeparatorChar != '\\' || inputPath.StartsWith(@"\\?\", StringComparison.Ordinal))
+                return inputPath;
+            if (inputPath.StartsWith(@"\\", StringComparison.Ordinal))
+                return @"\\?\UNC\" + inputPath.Substring(2);
             return $@"\\?\{inputPath}";
         }
     }

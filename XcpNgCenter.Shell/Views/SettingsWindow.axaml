@@ -344,6 +344,31 @@
         </StackPanel>
       </TabItem>
 
+      <TabItem Header="Diagnostics" x:Name="DiagnosticsTab">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="12" Margin="0,16,12,12">
+            <TextBlock Text="Runtime and startup" FontSize="17" FontWeight="SemiBold" />
+            <TextBlock x:Name="RuntimeDetails" TextWrapping="Wrap" />
+            <TextBlock Text="For startup problems, launch with --safe-mode to use software rendering and pause automatic connections and update checks."
+                       TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
+            <TextBlock Text="Recent launches · local time" FontWeight="SemiBold" />
+            <TextBlock x:Name="StartupHistory" TextWrapping="Wrap" />
+            <StackPanel x:Name="IntegrityPanel" Spacing="8">
+              <TextBlock Text="Installation integrity" FontWeight="SemiBold" />
+              <TextBlock Text="Compare installed binaries and runtime metadata with a trusted Windows ZIP of this version. Matching files do not verify publisher identity."
+                         TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
+              <Button x:Name="ComparePackage" Classes="ghost" Content="Compare with ZIP…" Click="OnComparePackage" />
+              <ProgressBar x:Name="CompareProgress" IsVisible="False" IsIndeterminate="True" Height="4" />
+              <TextBlock x:Name="IntegrityStatus" TextWrapping="Wrap" />
+            </StackPanel>
+            <TextBlock Text="The JSON report includes runtime versions, recent startup stages and file counts. It excludes server details, file paths, passwords and crash logs."
+                       TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
+            <Button Content="Export diagnostics…" Classes="cta" Click="OnExportDiagnostics" />
+            <TextBlock x:Name="ExportStatus" TextWrapping="Wrap" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
       <TabItem Header="About">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Spacing="10" Margin="0,16,0,0">

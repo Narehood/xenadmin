@@ -13,6 +13,42 @@ public sealed class CertificatePinTests : IDisposable
     private readonly X509Certificate2 _replacement = CreateCertificate();
 
     [Theory]
+    [InlineData("{")]
+    [InlineData("null")]
+    [InlineData("{\"synthetic.local\":null}")]
+    [InlineData("{\"synthetic.local\":\"A\",\"SYNTHETIC.local\":\"B\"}")]
+    public void UnreadablePinsPreventReconnectAndAreNeverOverwritten(string contents)
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "pins.json");
+        File.WriteAllText(path, contents);
+        var store = new TofuCertificateStore(path);
+        using var settings = new ShellAppSettings(Path.Combine(_root, "settings.json"));
+        var validator = new TofuCertificateValidator(store, settings, _ => throw new Exception("Unexpected prompt"));
+        Assert.NotNull(store.LoadError);
+        Assert.False(validator.Validate("synthetic.local", _first, null, SslPolicyErrors.None));
+        Assert.False(validator.Validate("synthetic.local", _first, null, SslPolicyErrors.RemoteCertificateChainErrors));
+        Assert.Equal(store.LoadError, validator.LastMessage);
+        Assert.Throws<InvalidOperationException>(() => store.Set("synthetic.local", "replacement"));
+        Assert.Equal(contents, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void NewProfileDefersDirectoryCreationAndPersistsPinsAcrossRestarts()
+    {
+        var path = Path.Combine(_root, "pins.json");
+        var store = new TofuCertificateStore(path);
+        Assert.Null(store.LoadError);
+        Assert.False(Directory.Exists(_root));
+        store.Set("synthetic.local", _first.GetCertHashString());
+        store.Set("synthetic.local", _replacement.GetCertHashString());
+        Assert.Null(store.LastSaveError);
+        Assert.True(new TofuCertificateStore(path).TryGet("SYNTHETIC.local", out var current));
+        Assert.Equal(_replacement.GetCertHashString(), current);
+        Assert.Empty(Directory.GetFiles(_root, "*.tmp"));
+    }
+
+    [Theory]
     [InlineData(SslPolicyErrors.None)]
     [InlineData(SslPolicyErrors.RemoteCertificateChainErrors)]
     public void ShellChangedPinAlwaysRequiresConfiguredDecision(SslPolicyErrors errors)

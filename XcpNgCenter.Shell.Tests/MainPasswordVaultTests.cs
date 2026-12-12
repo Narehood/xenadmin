@@ -252,6 +252,7 @@ public sealed class MainPasswordVaultTests : IDisposable
     {
         File.WriteAllText(ServersPath, "{ invalid");
         using var vault = new MainPasswordVault(new SavedServerStore(ServersPath), new ShellAppSettings(SettingsPath));
+        Assert.True(vault.LoadFailed);
         Assert.True(vault.RequiresMainPassword);
         Assert.Throws<InvalidDataException>(() => vault.ChangePassword("new main", TestContext.Current.CancellationToken));
         Assert.Throws<InvalidDataException>(() => vault.Save([]));

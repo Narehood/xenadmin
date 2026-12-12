@@ -17,9 +17,11 @@ public sealed class TofuCertificateStore
 
     public TofuCertificateStore(string? path = null)
     {
-        _path = path ?? Path.Combine(ShellPaths.GetConfigRoot(), "known-servers.json");
+        _path = path ?? Path.Combine(ShellPaths.GetConfigRoot(ensureExists: false), "known-servers.json");
         Load();
     }
+
+    public string? LoadError { get; private set; }
 
     /// <summary>Last persistence error, if any (cleared on successful save).</summary>
     public string? LastSaveError { get; private set; }
@@ -34,6 +36,8 @@ public sealed class TofuCertificateStore
     {
         lock (_gate)
         {
+            if (LoadError != null)
+                throw new InvalidOperationException(LoadError);
             _pins[hostname] = hash;
             Save();
         }
@@ -77,17 +81,21 @@ public sealed class TofuCertificateStore
     {
         try
         {
-            if (!File.Exists(_path))
-                return;
             var json = File.ReadAllText(_path);
             var loaded = JsonSerializer.Deserialize<Dictionary<string, string>>(json);
-            if (loaded != null)
-                _pins = new Dictionary<string, string>(loaded, StringComparer.OrdinalIgnoreCase);
+            if (loaded == null || loaded.Any(pin => string.IsNullOrWhiteSpace(pin.Key) || string.IsNullOrWhiteSpace(pin.Value)))
+                throw new InvalidDataException("Invalid certificate pin data.");
+            _pins = new Dictionary<string, string>(loaded, StringComparer.OrdinalIgnoreCase);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // A new profile has no pins yet.
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException
+                                    or InvalidDataException or ArgumentException)
         {
             Log.Warn($"Failed to load TOFU pins from '{_path}'", ex);
-            _pins = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            LoadError = "Cannot read saved certificate pins. Check known-servers.json and restart before connecting.";
         }
     }
 
@@ -95,11 +103,8 @@ public sealed class TofuCertificateStore
     {
         try
         {
-            var dir = Path.GetDirectoryName(_path);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
             var json = JsonSerializer.Serialize(_pins, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(_path, json);
+            AtomicJsonFile.Write(_path, json);
             LastSaveError = null;
         }
         catch (Exception ex)

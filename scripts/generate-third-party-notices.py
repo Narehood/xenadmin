@@ -10,18 +10,18 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent.parent
-LOG4NET_SOURCE = "https://raw.githubusercontent.com/apache/logging-log4net/f7794ae187ab2e228e1754cb478568dd305d1b32"
+LOG4NET_SOURCE = "https://raw.githubusercontent.com/apache/logging-log4net/ed973ba2e4b2cf7bd0c6a3c1e65f783563228068"
 FALLBACKS = {
-    "avalonia": "https://raw.githubusercontent.com/AvaloniaUI/Avalonia/8eeda4f6f546165b3f72e63c9f42247abb306905/licence.md",
+    "avalonia": "https://raw.githubusercontent.com/AvaloniaUI/Avalonia/f82550b9cd828c89a362de308cf57e433b6f147f/licence.md",
     "discutils": "https://raw.githubusercontent.com/DiscUtils/DiscUtils/59d7cadab839c6d8dfcf52f8be5efe6d2ced190f/LICENSE.txt",
     "log4net": LOG4NET_SOURCE + "/LICENSE",
     "lzfse-net": "https://raw.githubusercontent.com/quamotion/lzfse-net/2e86a8f485fc4624d0c49e54c4050db527710704/LICENSE",
     "lzo.net": "https://raw.githubusercontent.com/zivillian/lzo.net/9c803ebc3d04ecf91035acd8c91ccdc6de043221/LICENSE",
-    "microcom.runtime": "https://raw.githubusercontent.com/kekekeks/MicroCom/76785efcafd91b5902fd19dd11145f6dd655b7b4/LICENSE",
+    "microcom.runtime": "https://raw.githubusercontent.com/kekekeks/MicroCom/cd2fa3c89525fbe7b46bd13f9ec8c77bd829e815/LICENSE",
     "sharpziplib": "https://raw.githubusercontent.com/icsharpcode/SharpZipLib/v1.4.2/LICENSE.txt",
-    "tmds.dbus.protocol": "https://raw.githubusercontent.com/tmds/Tmds.DBus/491bde2c16d65a7904397933cffa24e15e45eb2a/COPYING",
-    "system": "https://raw.githubusercontent.com/dotnet/runtime/v10.0.13/LICENSE.TXT",
-    "microsoft": "https://raw.githubusercontent.com/dotnet/runtime/v10.0.13/LICENSE.TXT",
+    "tmds.dbus.protocol": "https://raw.githubusercontent.com/tmds/Tmds.DBus/5557e043025de2251128ab8048c9d3f0cf50495e/COPYING",
+    "system": "https://raw.githubusercontent.com/dotnet/runtime/v10.0.16/LICENSE.TXT",
+    "microsoft": "https://raw.githubusercontent.com/dotnet/runtime/v10.0.16/LICENSE.TXT",
 }
 
 
@@ -84,14 +84,14 @@ def main():
     sections.append("Historical source and asset notices\nCurrent package licenses above apply to the pinned binaries.\n\n" + legacy)
     url = "https://raw.githubusercontent.com/google/fonts/29e94d990c84a54f83644e7c43f42dfc9e1a4ac7/ofl/outfit/OFL.txt"
     sections.append("Outfit fonts\n" + url + "\n\n" + download(url))
-    runtime = package_directory("microsoft.netcore.app.runtime.win-x64/10.0.15", package_folders)
+    runtime = package_directory("microsoft.netcore.app.runtime.win-x64/10.0.16", package_folders)
     for filename in ("LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT"):
         path = runtime / filename
         if not path.is_file():
             raise RuntimeError(f"Restore the pinned Windows runtime package before regeneration: {path}")
         body = path.read_text(encoding="utf-8-sig").strip()
         number = notices.setdefault(body, len(notices) + 1)
-        sections.append(f"Bundled .NET runtime 10.0.15: {filename}\nNotice {number}")
+        sections.append(f"Bundled .NET runtime 10.0.16: {filename}\nNotice {number}")
     sections.extend(f"Notice {number}\n\n{body}" for body, number in notices.items())
     (ROOT / "THIRD-PARTY-NOTICES.txt").write_text(
         "Third-party redistribution notices\n\nApplication license: see LICENSE.\n"

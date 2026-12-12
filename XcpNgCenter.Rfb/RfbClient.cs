@@ -149,8 +149,6 @@ namespace XcpNgCenter.Rfb
         [System.Diagnostics.CodeAnalysis.SuppressMessage("csharpsquid",
             "S5547:Cipher algorithms should be robust",
             Justification = "Needed by the server side.")]
-        private readonly DES des = CreateDes();
-
         private static DES CreateDes()
         {
             var algorithm = DES.Create();
@@ -346,7 +344,8 @@ namespace XcpNgCenter.Rfb
             for (int i = 0; i < 8 && i < password.Length; ++i)
                 keyBytes[i] = Reverse((byte)password[i]);
 
-            ICryptoTransform cipher = des.CreateEncryptor(keyBytes, null);
+            using var des = CreateDes();
+            using var cipher = des.CreateEncryptor(keyBytes, null);
 
             byte[] challenge = new byte[16];
             stream.ReadFully(challenge, 0, 16);
@@ -1477,12 +1476,12 @@ namespace XcpNgCenter.Rfb
 
                     ReadServerMessage();
 
+                    lock (updateMonitor)
+                        Monitor.PulseAll(updateMonitor);
+
                     lock (pauseMonitor)
                     {
-                        lock(updateMonitor)
-                            Monitor.PulseAll(updateMonitor);
-
-                        if (paused)
+                        while (running && paused)
                             Monitor.Wait(pauseMonitor);
                     }
                 }
@@ -1496,34 +1495,40 @@ namespace XcpNgCenter.Rfb
 
         public void Close()
         {
-            if (!running)
-                return;
-
-            running = false;
+            lock (pauseMonitor)
+            {
+                if (!running)
+                    return;
+                running = false;
+                Monitor.PulseAll(pauseMonitor);
+            }
+            // Closing the transport releases a blocked read. Interrupting the
+            // worker can instead interrupt a callback that is already exiting.
             try
             {
                 stream.Close();
-                lock (pauseMonitor)
-                    Monitor.PulseAll(pauseMonitor);
-                thread?.Interrupt();
             }
-            catch
+            catch (Exception error)
             {
-                // ignored
+                Log.Debug("Could not close the console transport.", error);
             }
         }
 
         public void Pause()
         {
-            paused = true;
+            lock (pauseMonitor)
+                paused = true;
         }
 
         public void UnPause(bool fullupdate = false)
         {
-            _incremental = !fullupdate;
-            paused = false;
             lock (pauseMonitor)
+            {
+                if (fullupdate)
+                    _incremental = false;
+                paused = false;
                 Monitor.PulseAll(pauseMonitor);
+            }
         }
     }
 }

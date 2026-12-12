@@ -77,29 +77,29 @@ public static class InfrastructureTreeBuilder
             StatusTooltip = poolTip
         };
 
-        var placed = new HashSet<string>(StringComparer.Ordinal);
         var allSrs = VisibleSrs(conn).ToList();
         var placedSrs = new HashSet<string>(StringComparer.Ordinal);
         // Resolve placement once per object, rather than scanning the complete
         // VM/storage inventory again for every host in the pool.
-        var vmsByHost = vms.Select(vm => (Vm: vm, Home: vm.Home()))
-            .Where(item => item.Home != null)
-            .ToLookup(item => item.Home!.opaque_ref, item => item.Vm, StringComparer.Ordinal);
+        var vmsByHost = hosts.ToDictionary(host => host.opaque_ref, _ => new List<VM>(), StringComparer.Ordinal);
+        var unplaced = new List<VM>();
+        foreach (var vm in vms)
+        {
+            if (vm.Home()?.opaque_ref is { } home && vmsByHost.TryGetValue(home, out var group))
+                group.Add(vm);
+            else
+                unplaced.Add(vm);
+        }
         var srsByHost = allSrs.Select(sr => (Sr: sr, Home: sr.Home()))
             .Where(item => item.Home != null)
             .ToLookup(item => item.Home!.opaque_ref, item => item.Sr, StringComparer.Ordinal);
 
         foreach (var host in hosts)
         {
-            var hostVms = vmsByHost[host.opaque_ref].ToList();
-
-            foreach (var vm in hostVms)
-                placed.Add(vm.opaque_ref);
-
+            var hostVms = vmsByHost[host.opaque_ref];
             var hostNode = CreateHostNode(server, host, hostVms.Count);
-
             foreach (var vm in hostVms)
-                hostNode.Children.Add(CreateVmNode(server, vm));
+                hostNode.Children.Add(CreateVmNode(server, vm, hostNode.Title));
 
             // Local / single-PBD storage under this host.
             foreach (var sr in srsByHost[host.opaque_ref])
@@ -111,7 +111,6 @@ public static class InfrastructureTreeBuilder
             root.Children.Add(hostNode);
         }
 
-        var unplaced = vms.Where(vm => !placed.Contains(vm.opaque_ref)).ToList();
         if (unplaced.Count > 0)
         {
             var group = new InfraTreeNode
@@ -170,11 +169,11 @@ public static class InfrastructureTreeBuilder
             .OrderBy(sr => sr.IsLocalSR() ? 0 : 1)
             .ThenBy(sr => sr.NameWithoutHost(), StringComparer.OrdinalIgnoreCase);
 
-    private static InfraTreeNode CreateVmNode(ServerNode server, VM vm)
+    private static InfraTreeNode CreateVmNode(ServerNode server, VM vm, string? homeName = null)
     {
         var (icon, tip) = ShellStatusIcons.ForVm(vm);
-        var home = vm.Home();
-        var homeName = home != null ? IdentifierPrivacy.ServerName(Helpers.GetName(home)) : null;
+        if (homeName == null && vm.Home() is { } home)
+            homeName = IdentifierPrivacy.ServerName(Helpers.GetName(home));
         return new InfraTreeNode
         {
             Kind = InfraNodeKind.Vm,

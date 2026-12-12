@@ -94,6 +94,31 @@ public sealed class RfbReconnectTests
         }
     }
 
+    [Fact]
+    public async Task ResumingAPausedConsolePreservesFullFrameRequestAfterResize()
+    {
+        using var transport = new ScriptedTransport(RebootFrames(), 2);
+        var client = new RfbClient(new RecordingFramebuffer(), transport, startPaused: true);
+        var completed = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.ErrorOccurred += (_, error) => completed.TrySetResult(error);
+        try
+        {
+            lock (client.updateMonitor)
+            {
+                client.Connect([]);
+                Assert.True(Monitor.Wait(client.updateMonitor, TimeSpan.FromSeconds(5)));
+            }
+            client.UnPause();
+            var error = await completed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.IsType<EndOfStreamException>(error);
+            Assert.Equal((false, 1, 1), DecodeUpdateRequests(transport.Written)[1]);
+        }
+        finally
+        {
+            client.Close();
+        }
+    }
+
     private static byte[] Handshake()
     {
         using var script = new MemoryStream();

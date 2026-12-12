@@ -58,21 +58,18 @@ namespace XenCenterLib.Archive
 
         public ZipArchiveIterator(Stream inputStream)
         {
-            _zipArchive = new ZipArchive(inputStream, ZipArchiveMode.Read);
-            _enumerator = _zipArchive.Entries.GetEnumerator();
+            SetBaseStream(inputStream);
         }
 
         public override void SetBaseStream(Stream inputStream)
         {
+            _enumerator?.Dispose();
+            _zipArchive?.Dispose();
             _zipArchive = new ZipArchive(inputStream, ZipArchiveMode.Read);
             _enumerator = _zipArchive.Entries.GetEnumerator();
+            _currentEntry = null;
             _disposed = false;
             _currentPosition = -1;
-        }
-
-        ~ZipArchiveIterator()
-        {
-            Dispose();
         }
 
         public override bool HasNext()
@@ -103,11 +100,8 @@ namespace XenCenterLib.Archive
 
         public override bool IsDirectory()
         {
-            if (_currentEntry.ExternalAttributes != 0)
-            {
-                var attr = (FileAttributes)(_currentEntry.ExternalAttributes & 0xff);
-                return attr.HasFlag(FileAttributes.Directory);
-            }
+            if ((_currentEntry.ExternalAttributes & (int)FileAttributes.Directory) != 0)
+                return true;
 
             var name = CurrentFileName();
             return !string.IsNullOrEmpty(name) &&
@@ -120,16 +114,23 @@ namespace XenCenterLib.Archive
                 return;
 
             using (var entryStream = _currentEntry.Open())
-                StreamUtilities.BufferedStreamCopy(entryStream, extractedFileContents);
+                StreamUtilities.BufferedStreamCopy(entryStream, extractedFileContents, cancellingDelegate);
 
             CurrentFileExtracted?.Invoke(_currentPosition, _zipArchive.Entries.Count);
+        }
+
+        public override bool VerifyCurrentFileAgainstDigest(string algorithmName, byte[] digest)
+        {
+            using (var entryStream = _currentEntry.Open())
+                return StreamUtilities.VerifyAgainstDigest(entryStream, CurrentFileSize(), algorithmName, digest);
         }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing && !_disposed)
             {
-                _zipArchive.Dispose();
+                _enumerator?.Dispose();
+                _zipArchive?.Dispose();
                 _disposed = true;
             }
 

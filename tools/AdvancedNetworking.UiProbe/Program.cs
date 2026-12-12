@@ -22,6 +22,7 @@ sealed partial class ProbeApp : App
     public static bool AccessRecoveryOnly { get; set; }
     public static bool ModernizationOnly { get; set; }
     public static bool RemoteDesktopOnly { get; set; }
+    public static bool DesktopFeaturesOnly { get; set; }
     public static bool NewVmOnly { get; set; }
     public static string Evidence { get; set; } = AppContext.BaseDirectory;
     readonly List<string> checks = [];
@@ -40,10 +41,16 @@ sealed partial class ProbeApp : App
 
     public override void OnFrameworkInitializationCompleted()
     {
-        var lifetime = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
+        if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime lifetime)
+            throw new InvalidOperationException("Editor probes require a desktop application lifetime.");
         lifetime.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         try
         {
+            if (DesktopFeaturesOnly)
+            {
+                CheckDesktopFeatures(lifetime);
+                return;
+            }
             if (NewVmOnly)
             {
                 CheckNewVm(lifetime);
@@ -301,6 +308,17 @@ static class Program
             Console.Error.WriteLine("This offscreen UI probe requires a Windows desktop session. Run the cross-platform tests separately.");
             return 2;
         }
+        if (args is ["--restart-child", var behavior])
+        {
+            if (behavior == "exit") return 1;
+            if (behavior == "timeout") { Thread.Sleep(15000); return 1; }
+            Thread.Sleep(2500);
+            if (!ShellUpdateInstaller.ConfirmDesktopReadyAsync().GetAwaiter().GetResult()) return 1;
+            // A slow test runner must have time to observe a live desktop.
+            return Console.ReadLine() == "verified" ? 0 : 1;
+        }
+        ProbeApp.DesktopFeaturesOnly = args.Contains("--desktop-features", StringComparer.Ordinal);
+        if (ProbeApp.DesktopFeaturesOnly) ShellPaths.UseTemporaryProfile();
         ProbeApp.ConnectionSettingsOnly = args.Contains("--connection-settings", StringComparer.Ordinal);
         ProbeApp.BetaSettingsOnly = args.Contains("--beta-settings", StringComparer.Ordinal);
         ProbeApp.AccessRecoveryOnly = args.Contains("--access-recovery", StringComparer.Ordinal);

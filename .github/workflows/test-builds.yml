@@ -86,6 +86,9 @@ jobs:
       - name: Exercise inventory refresh layout
         run: dotnet run --project tools/AdvancedNetworking.UiProbe/AdvancedNetworking.UiProbe.csproj -c Release -p:RestoreLockedMode=true -- --modernization --evidence-directory artifacts/ui-modernization
 
+      - name: Exercise inventory actions, diagnostics, snapshot scheduling and restart verification
+        run: dotnet run --project tools/AdvancedNetworking.UiProbe/AdvancedNetworking.UiProbe.csproj -c Release -p:RestoreLockedMode=true -- --desktop-features --evidence-directory artifacts/ui-desktop-features
+
       - name: Exercise offline legal notices and update preferences
         run: dotnet run --project tools/AdvancedNetworking.UiProbe/AdvancedNetworking.UiProbe.csproj -c Release -p:RestoreLockedMode=true -- --beta-settings --evidence-directory artifacts/ui-beta-settings
 
@@ -100,7 +103,7 @@ jobs:
         run: ./scripts/Publish-Shell.ps1 -RuntimeIdentifier win-x64 -ArchivePath artifacts/XcpNgCenter.Shell-win-x64.zip -BuildRevision '${{ github.run_number }}'
 
       - name: Exercise packaged Windows executable
-        run: python scripts/verify-shell-package.py --archive artifacts/XcpNgCenter.Shell-win-x64.zip --rid win-x64 --evidence-directory artifacts/smoke-windows
+        run: python scripts/verify-shell-package.py --archive artifacts/XcpNgCenter.Shell-win-x64.zip --rid win-x64 --evidence-directory artifacts/smoke-windows --desktop
 
       - name: Confirm checked-in lockfiles were preserved
         run: git diff --exit-code -- '*/packages.lock.json'
@@ -136,6 +139,7 @@ jobs:
             artifacts/smoke-windows
             artifacts/ui-access-recovery
             artifacts/ui-modernization
+            artifacts/ui-desktop-features
             artifacts/ui-beta-settings
             artifacts/ui-remote-desktop
             artifacts/ui-new-vm

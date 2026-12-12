@@ -75,10 +75,11 @@ namespace XenCenterLib.Archive
 
             //You have to do this because if using a memory stream the pointer will be at the end it
             //it's just been read and this will cause nothing to be written out
-            fileToAdd.Position = 0;
+            if (fileToAdd.CanSeek)
+                fileToAdd.Position = 0;
 
             using (var entryStream = entry.Open())
-                StreamUtilities.BufferedStreamCopy(fileToAdd, entryStream);
+                StreamUtilities.BufferedStreamCopy(fileToAdd, entryStream, cancellingDelegate);
         }
 
         protected override void Dispose(bool disposing)

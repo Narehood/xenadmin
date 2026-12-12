@@ -4,9 +4,9 @@
     "net10.0-windows7.0": {
       "System.Management": {
         "type": "Direct",
-        "requested": "[10.0.13, )",
-        "resolved": "10.0.13",
-        "contentHash": "cL8qiJmJtlSIcAoZH4s07VTxTdddvEP12MFeM+KBZagn4CuD/0SFQsmKn5g9MLfiSrYjdAxIwOTO0kATY9A0UA=="
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "x6pnKN/1OSWUGo5PHHvu6ataKhHfUmAEZMfjrlvyF7y7bOIdOXhEXDDHOo47LfzS2QMO+sjdghMwr7hjlUTy4Q=="
       },
       "DiscUtils.Core": {
         "type": "Transitive",
@@ -28,22 +28,22 @@
         "type": "Project",
         "dependencies": {
           "SharpZipLib": "[1.4.2, )",
-          "System.Management": "[10.0.13, )",
-          "log4net": "[3.5.0, )"
+          "System.Management": "[10.0.16, )",
+          "log4net": "[3.6.0, )"
         }
       },
       "xenmodel": {
         "type": "Project",
         "dependencies": {
-          "CommandLib": "[2026.10.4, )",
+          "CommandLib": "[2026.12.11, )",
           "DiscUtils.Iso9660": "[0.16.13, )",
           "DiscUtils.Vhd": "[0.16.13, )",
           "DiscUtils.Vhdx": "[0.16.13, )",
           "DiscUtils.Vmdk": "[0.16.13, )",
           "DiscUtils.Wim": "[0.16.13, )",
           "Newtonsoft.Json": "[13.0.4, )",
-          "XenCenterLib": "[2026.10.4, )",
-          "XenOvfApi": "[2026.10.4, )",
+          "XenCenterLib": "[2026.12.11, )",
+          "XenOvfApi": "[2026.12.11, )",
           "lzfse-net": "[1.0.15, )",
           "lzo.net": "[0.0.6, )"
         }
@@ -51,8 +51,8 @@
       "xenovfapi": {
         "type": "Project",
         "dependencies": {
-          "System.Management": "[10.0.13, )",
-          "XenCenterLib": "[2026.10.4, )"
+          "System.Management": "[10.0.16, )",
+          "XenCenterLib": "[2026.12.11, )"
         }
       },
       "DiscUtils.Iso9660": {
@@ -102,9 +102,9 @@
       },
       "log4net": {
         "type": "CentralTransitive",
-        "requested": "[3.5.0, )",
-        "resolved": "3.5.0",
-        "contentHash": "JJJ1L3/WJZA8OAyaz0ghG8+DNo2t9qn0nbV3HzIBVMheO62R1Zdz+mvyizpYsYDu/+k35tg324r2P/LCvAtfKw=="
+        "requested": "[3.6.0, )",
+        "resolved": "3.6.0",
+        "contentHash": "LKkom1WX2wJWe7COrfGvQwaobvLrzxI2ky/IrEFyQlsmj/HGTy284fKiTqb1IusL7zozOgKlzAp56twVMyujBw=="
       },
       "lzfse-net": {
         "type": "CentralTransitive",

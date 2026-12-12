@@ -31,6 +31,12 @@ public sealed class TofuCertificateValidator
         X509Chain? chain,
         SslPolicyErrors sslPolicyErrors)
     {
+        if (_store.LoadError != null)
+        {
+            LastMessage = _store.LoadError;
+            return false;
+        }
+
         if (certificate == null)
         {
             LastMessage = "TLS certificate missing.";

@@ -70,23 +70,17 @@ namespace XenCenterLib.Archive
 
         public override void SetBaseStream(Stream stream)
         {
+            Dispose(true);
+            compressionStream = null;
+            tarEntry = null;
             tarStream = new TarInputStream(stream, Encoding.UTF8);
             disposed = false;
-        }
-
-        ~TarArchiveIterator()
-        {
-            Dispose();
         }
 
         public override bool HasNext()
         {
             tarEntry = tarStream.GetNextEntry();
-
-            if (tarEntry == null)
-                return false;
-
-            return true;
+            return tarEntry != null;
         }
 
         public override string CurrentFileName()
@@ -138,14 +132,11 @@ namespace XenCenterLib.Archive
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
-            if(disposing)
+            if (disposing && !disposed)
             {
-                if(!disposed)
-                {
-                    tarStream?.Dispose();
-                    compressionStream?.Dispose();
-                    disposed = true;
-                }
+                tarStream?.Dispose();
+                compressionStream?.Dispose();
+                disposed = true;
             }
         }
 

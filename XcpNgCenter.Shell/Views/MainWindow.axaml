@@ -88,6 +88,15 @@
               </StackPanel>
             </StackPanel>
 
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+              <Button Classes="ghost" Content="Search  Ctrl+K" Padding="8,5" HorizontalAlignment="Stretch"
+                      ToolTip.Tip="Search inventory and favorites" Command="{Binding BrowseInventoryCommand}"
+                      CommandParameter="{x:Static vm:InventoryMode.Search}" />
+              <Button Grid.Column="1" Classes="ghost" Content="Health" Padding="8,5"
+                      Command="{Binding BrowseInventoryCommand}" CommandParameter="{x:Static vm:InventoryMode.Health}" />
+              <Button Grid.Column="2" Classes="ghost" Content="Bulk VMs" Padding="8,5"
+                      Command="{Binding BrowseInventoryCommand}" CommandParameter="{x:Static vm:InventoryMode.Bulk}" />
+            </Grid>
             <UniformGrid Columns="2" Margin="0,8,0,0" IsVisible="{Binding ShowInfrastructure}">
               <Button Classes="ghost sidebar-action" Content="New VM"
                       HorizontalAlignment="Stretch" Margin="0,0,4,6"
@@ -364,6 +373,7 @@
                         Content="I understand the risk — connect anyway"
                         MaxWidth="360" />
 
+              <ProgressBar IsVisible="{Binding IsBusy}" IsIndeterminate="True" Height="4" MaxWidth="360" />
               <TextBlock Text="{Binding StatusMessage}"
                          TextWrapping="Wrap"
                          Foreground="{DynamicResource Brush.TextMuted}"
@@ -1035,6 +1045,8 @@
                                          FontSize="14"
                                          HorizontalAlignment="Center"
                                          Foreground="{DynamicResource Brush.TextPrimary}" />
+                              <ProgressBar IsVisible="{Binding IsConsoleConnecting}" IsIndeterminate="True"
+                                           Height="4" Width="180" />
                               <TextBlock Text="{Binding ConsolePlaceholderMessage}"
                                          TextWrapping="Wrap"
                                          TextAlignment="Center"
@@ -1096,6 +1108,10 @@
                                      FontSize="12"
                                      Foreground="{DynamicResource Brush.TextMuted}"
                                      IsVisible="{Binding ConsoleViewerStatus.Length}" />
+                          <Button Classes="ghost" Content="Reconnect console"
+                                  IsVisible="{Binding HasConsoleItems}"
+                                  Command="{Binding ReconnectConsoleCommand}"
+                                  ToolTip.Tip="Open a fresh console session without restarting the VM." />
                           <TextBlock Text="{Binding ConsoleInputHint}"
                                      TextWrapping="Wrap"
                                      FontSize="12"
@@ -1157,8 +1173,14 @@
                 </TabItem>
 
                 <TabItem Header="Snapshots" IsVisible="{Binding ShowDetailSnapshots}">
-                  <Panel Margin="0,18,0,8">
-                    <StackPanel Spacing="14" IsVisible="{Binding CanManageSnapshots}">
+                  <ScrollViewer Margin="0,18,0,8" HorizontalScrollBarVisibility="Disabled">
+                    <Panel Margin="0,0,12,0">
+                    <StackPanel Spacing="12" IsVisible="{Binding CanManageSnapshots}">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <TextBlock Text="{Binding ScheduleSummary}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Classes="ghost" Content="{Binding ScheduleLabel}"
+                                IsEnabled="{Binding CanSchedule}" Command="{Binding ScheduleSnapshotsCommand}" />
+                      </Grid>
                       <TextBlock Text="Snapshots form a tree from the VM base. NOW marks the current branch tip. Available modes follow the VM's current server permissions and license."
                                  TextWrapping="Wrap"
                                  FontSize="12"
@@ -1251,7 +1273,8 @@
                     <TextBlock Text="Select a VM to manage snapshots."
                                IsVisible="{Binding !CanManageSnapshots}"
                                Foreground="{DynamicResource Brush.TextMuted}" />
-                  </Panel>
+                    </Panel>
+                  </ScrollViewer>
                 </TabItem>
 
                 <TabItem Header="Performance" IsVisible="{Binding ShowDetailPerformance}">
@@ -1418,11 +1441,12 @@
                 </TabItem>
               </TabControl>
 
-          <TextBlock Grid.Row="2"
-                     Margin="12,8,12,0"
-                     Text="{Binding StatusMessage}"
-                     TextWrapping="Wrap"
-                     Foreground="{DynamicResource Brush.TextMuted}" />
+          <StackPanel Grid.Row="2" Margin="12,8,12,0" Spacing="6">
+            <ProgressBar IsVisible="{Binding IsBusy}" IsIndeterminate="True" Height="4" />
+            <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" MaxLines="3"
+                       TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusMessage}"
+                       Foreground="{DynamicResource Brush.TextMuted}" />
+          </StackPanel>
         </Grid>
       </Grid>
     </Grid>

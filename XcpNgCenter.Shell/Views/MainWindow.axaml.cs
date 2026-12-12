@@ -28,6 +28,13 @@ public partial class MainWindow : Window
 
     private void OnConsoleShortcutKeyDown(object? sender, KeyEventArgs e)
     {
+        if (DataContext is MainViewModel model && e.Key == Key.K && e.KeyModifiers == KeyModifiers.Control
+            && e.Source is not RfbConsoleView && model.BrowseInventoryCommand.CanExecute(InventoryMode.Search))
+        {
+            model.BrowseInventoryCommand.Execute(InventoryMode.Search);
+            e.Handled = true;
+            return;
+        }
         if (DataContext is not MainViewModel vm || !vm.HasConsoleFrame)
             return;
 

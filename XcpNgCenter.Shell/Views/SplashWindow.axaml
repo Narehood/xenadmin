@@ -8,13 +8,11 @@
         WindowStartupLocation="CenterScreen"
         ShowInTaskbar="False"
         Topmost="True"
-        TransparencyLevelHint="None"
+        TransparencyLevelHint="Transparent"
+        TransparencyBackgroundFallback="{DynamicResource Brush.BgPanel}"
         Background="Transparent">
-  <Border CornerRadius="12"
-          ClipToBounds="True"
-          BorderBrush="{DynamicResource Brush.BrandGlow}"
-          BorderThickness="1"
-          BoxShadow="0 12 40 0 #66000000">
+  <Border x:Name="Banner" CornerRadius="12"
+          ClipToBounds="True">
     <Border.Background>
       <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
         <GradientStop Offset="0" Color="{DynamicResource BgGradientMid}" />
@@ -22,7 +20,7 @@
         <GradientStop Offset="1" Color="{DynamicResource BgGradientEnd}" />
       </LinearGradientBrush>
     </Border.Background>
-    <Grid Margin="28">
+    <Grid Margin="29">
       <Grid.RowDefinitions>
         <RowDefinition Height="*" />
         <RowDefinition Height="Auto" />
@@ -48,12 +46,17 @@
         </StackPanel>
       </StackPanel>
 
-      <Grid Grid.Row="1" Margin="0,18,0,0">
-        <TextBlock Text="Starting…"
-                   FontSize="12"
-                   Foreground="{DynamicResource Brush.TextMuted}"
-                   VerticalAlignment="Center" />
-      </Grid>
+      <StackPanel Grid.Row="1" Margin="0,18,0,0" Orientation="Horizontal"
+                  TextElement.FontSize="13" TextElement.FontWeight="SemiBold"
+                  TextElement.Foreground="{DynamicResource Brush.AccentText}"
+                  AutomationProperties.Name="Starting...">
+        <TextBlock Text="Starting" />
+        <StackPanel x:Name="Dots" Orientation="Horizontal">
+          <TextBlock Text="." />
+          <TextBlock Text="." />
+          <TextBlock Text="." />
+        </StackPanel>
+      </StackPanel>
     </Grid>
   </Border>
 </Window>
