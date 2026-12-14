@@ -266,7 +266,7 @@ public partial class MainViewModel
             UpdateActionLabel = "Downloading…";
             UpdateBannerTitle = $"Downloading {_pendingUpdate.DisplayVersion}";
             HasUpdateError = false;
-            UpdateBannerMessage = "Downloading and verifying the update. You can continue using XCP-ng Center.";
+            UpdateBannerMessage = $"Downloading and verifying the update. You can continue using {ShellBranding.ShortName}.";
             var progress = new Progress<ShellUpdateProgress>(update =>
             {
                 UpdateDownloadProgress = update.Percentage;
@@ -324,7 +324,7 @@ public partial class MainViewModel
 
         var requiresElevation = _updateInstaller.RequiresElevationForInstall;
         var permissionMessage = requiresElevation
-            ? " Windows will show an administrator approval prompt before replacing the protected application files. Only the installer helper is elevated; XCP-ng Center will reopen normally."
+            ? $" Windows will show an administrator approval prompt before replacing the protected application files. Only the installer helper is elevated; {ShellBranding.ShortName} will reopen normally."
             : string.Empty;
         IsUpdateDownloading = true;
         try
@@ -332,7 +332,7 @@ public partial class MainViewModel
             var restart = await ShellConfirmPrompt.ConfirmAsync(new ShellConfirmRequest
             {
                 Title = $"Restart to install {_pendingUpdate.DisplayVersion}?",
-                Message = $"XCP-ng Center will verify the downloaded update, then close, replace the files in {_updateInstaller.InstallDirectory}, and reopen automatically. Active server sessions will be closed.{permissionMessage}",
+                Message = $"{ShellBranding.DisplayName} will verify the downloaded update, then close, replace the files in {_updateInstaller.InstallDirectory}, and reopen automatically. Active server sessions will be closed.{permissionMessage}",
                 AcceptLabel = requiresElevation ? "Continue to approval" : "Restart & install",
                 CancelLabel = "Later"
             }).ConfigureAwait(true);

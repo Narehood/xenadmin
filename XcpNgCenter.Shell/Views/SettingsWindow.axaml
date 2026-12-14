@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:XcpNgCenter.Shell.ViewModels"
+        xmlns:svc="using:XcpNgCenter.Shell.Services"
         x:Class="XcpNgCenter.Shell.Views.SettingsWindow"
         x:DataType="vm:SettingsViewModel"
         Title="Settings"
@@ -372,7 +373,7 @@
       <TabItem Header="About">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Spacing="10" Margin="0,16,0,0">
-          <TextBlock Text="XCP-NG Center - Unofficial"
+          <TextBlock Text="{x:Static svc:ShellBranding.DisplayName}"
                      FontSize="16"
                      FontWeight="SemiBold" />
           <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto">

@@ -1,7 +1,8 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:svc="using:XcpNgCenter.Shell.Services"
         x:Class="XcpNgCenter.Shell.Views.SplashWindow"
-        Title="XCP-NG Center - Unofficial"
+        Title="{x:Static svc:ShellBranding.SplashTitle}"
         Width="420" Height="228"
         CanResize="False"
         WindowDecorations="None"
@@ -31,7 +32,7 @@
                Width="64" Height="64"
                VerticalAlignment="Center" />
         <StackPanel Spacing="4" VerticalAlignment="Center">
-          <TextBlock Text="XCP-NG Center"
+          <TextBlock Text="{x:Static svc:ShellBranding.ShortName}"
                      FontSize="26"
                      FontWeight="Bold"
                      Foreground="{DynamicResource Brush.TextPrimary}" />

@@ -152,9 +152,9 @@ def create_msi_source(payload, version, output, fixture=False, legacy_fixture=Fa
     wix(product, "Property", Id="XCPNGRELEASEVERSION", Value=version)
     wix(product, "Property", Id="ARPURLINFOABOUT", Value="https://github.com/Narehood/xenadmin")
     wix(product, "Property", Id="ARPPRODUCTICON", Value=icon_id)
-    # Advertised shortcuts require a PE icon resource whose extension matches
-    # their executable target. An ICO blob works in Apps but fails for shortcuts.
-    icon_source = ROOT / "XcpNgCenter.Shell/Assets/Images/AppIcon.ico" if legacy_fixture else payload / "XcpNgCenter.Shell.exe"
+    # Match the shortcut target's extension in the cached icon's identifier.
+    # Windows can extract the compact ICO data under this executable identity.
+    icon_source = ROOT / "XcpNgCenter.Shell/Assets/Images/AppIcon.ico"
     wix(product, "Icon", Id=icon_id, SourceFile=str(icon_source))
     search = wix(product, "Property", Id="INSTALLFOLDER", Secure="yes")
     wix(search, "RegistrySearch", Id="PreviousInstallDirectory", Root="HKLM", Key=registry_key,

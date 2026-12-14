@@ -21,7 +21,7 @@ internal static class DesktopDiagnostics
     }
 
     internal static string EnvironmentSummary =>
-        $"XCP-ng Center {ShellVersionInfo.Display}   ·   .NET {Environment.Version}   ·   " +
+        $"{ShellBranding.DisplayName} {ShellVersionInfo.Display}   ·   .NET {Environment.Version}   ·   " +
         $"Avalonia {typeof(Avalonia.Application).Assembly.GetName().Version}\n" +
         $"{RuntimeInformation.OSDescription}   ·   {RuntimeInformation.ProcessArchitecture}   ·   " +
         (Program.SafeMode ? "Safe mode" : "Normal startup");

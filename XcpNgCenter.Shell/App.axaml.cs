@@ -102,7 +102,7 @@ public partial class App : Application
             {
                 var dialog = new Window
                 {
-                    Title = "XCP-ng Center — startup failed",
+                    Title = ShellBranding.DisplayName + " - Startup failed",
                     Width = 560,
                     Height = 340,
                     WindowStartupLocation = WindowStartupLocation.CenterScreen,

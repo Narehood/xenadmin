@@ -125,12 +125,14 @@ try {
         $location = $link.IconLocation
         $separator = $location.LastIndexOf(',')
         Assert-InstallerCondition ($separator -gt 0) 'The shortcut does not specify its icon index.'
+        $iconIndex = 0
+        Assert-InstallerCondition ([int]::TryParse($location.Substring($separator + 1), [ref]$iconIndex) -and $iconIndex -eq 0) 'The shortcut must select application icon index 0.'
         $iconPath = $location.Substring(0, $separator).Trim('"')
         Assert-InstallerCondition ([IO.Path]::GetExtension($iconPath) -ieq '.exe') 'The advertised shortcut must reference an executable icon resource.'
-        Assert-InstallerCondition ((Get-FileHash -LiteralPath $iconPath -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash) 'The shortcut icon resource differs from the installed executable.'
+        Assert-InstallerCondition (Test-Path -LiteralPath $iconPath -PathType Leaf) 'The shortcut icon resource is missing.'
         $large = $small = [IntPtr]::Zero
         try {
-            $icons = [XcpNgInstallerRegistry]::ExtractIconEx($iconPath, 0, [ref]$large, [ref]$small, 1)
+            $icons = [XcpNgInstallerRegistry]::ExtractIconEx($iconPath, $iconIndex, [ref]$large, [ref]$small, 1)
             Assert-InstallerCondition ($icons -gt 0 -and $large -ne [IntPtr]::Zero -and $small -ne [IntPtr]::Zero) 'Windows could not extract the Start menu icon.'
         }
         finally {

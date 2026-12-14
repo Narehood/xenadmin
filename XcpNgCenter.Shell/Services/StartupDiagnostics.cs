@@ -51,7 +51,7 @@ internal sealed class StartupDiagnostics(Func<string> logRoot)
 
         Trace("fatal");
         var reason = error.GetBaseException();
-        return $"XCP-ng Center could not start after {stage}.\n\n" +
+        return $"{ShellBranding.DisplayName} could not start after {stage}.\n\n" +
             $"{reason.GetType().Name} (0x{reason.HResult:X8})\n\n" +
             (path == null ? "The startup log could not be written." : $"Startup log:\n{path}") +
             "\n\nIf this followed an update, extract the complete Windows ZIP or Linux archive into a new folder. Keep your existing profile.";
@@ -74,7 +74,7 @@ internal sealed class StartupDiagnostics(Func<string> logRoot)
     {
         Console.Error.WriteLine(message);
         if (OperatingSystem.IsWindows() && Environment.UserInteractive && !ShellPaths.IsDesktopSmoke)
-            MessageBoxW(IntPtr.Zero, message, "XCP-ng Center — startup failed", 0x10);
+            MessageBoxW(IntPtr.Zero, message, ShellBranding.DisplayName + " - Startup failed", 0x10);
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]

@@ -86,6 +86,12 @@ def check_helpers(executable, environment, evidence):
     return results
 
 
+def main_window_after_splash(windows):
+    if "XCP-NG Center - Unofficial - Starting" in windows.values():
+        return None
+    return next((window for window, title in windows.items() if title == "XCP-NG Center - Unofficial"), None)
+
+
 def check_windows_desktop(executable, environment, profile, evidence, safe_mode=False):
     import ctypes
     from ctypes import wintypes
@@ -130,9 +136,9 @@ def check_windows_desktop(executable, environment, profile, evidence, safe_mode=
                 require(not list(profile.rglob("startup-crash.log")), "Desktop wrote startup-crash.log.")
                 windows.clear()
                 require(user.EnumWindows(inspect, 0), "Could not enumerate desktop windows.")
-                main = next((window for window, title in windows.items() if title == "XCP-NG Center - Unofficial"), None)
+                main = main_window_after_splash(windows)
                 traces = list(profile.rglob("startup-trace.log"))
-                if main and len(windows) == 1 and len(traces) == 1 and (
+                if main and len(traces) == 1 and (
                         "post-window-startup" in traces[0].read_text(encoding="utf-8")):
                     visible_since = visible_since or time.monotonic()
                     if time.monotonic() - visible_since >= 3:

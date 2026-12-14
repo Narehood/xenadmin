@@ -560,9 +560,9 @@ public sealed partial class ShellUpdateInstaller
             var decision = GetBrokerAcknowledgementPath(manifest.CacheRoot, updateRoot);
             validatedContext = true;
             File.WriteAllText(decision + ".started", "ready");
-            reportProgress?.Invoke("Waiting for XCP-ng Center to close…");
+            reportProgress?.Invoke($"Waiting for {ShellBranding.ShortName} to close…");
             waitForExit(waitPid);
-            reportProgress?.Invoke("Installing the update. XCP-ng Center will reopen automatically…");
+            reportProgress?.Invoke($"Installing the update. {ShellBranding.ShortName} will reopen automatically…");
             // The installer may still be replacing files if the wait fails.
             // Never try to start a partially applied build on a timeout.
             validatedContext = false;
@@ -574,7 +574,7 @@ public sealed partial class ShellUpdateInstaller
             }
             var executable = Path.Combine(installDirectory, GetExecutableName(OperatingSystem.IsWindows()));
             reportProgress?.Invoke(string.IsNullOrWhiteSpace(result.ErrorMessage)
-                ? "Reopening XCP-ng Center…" : result.ErrorMessage);
+                ? $"Reopening {ShellBranding.ShortName}…" : result.ErrorMessage);
             // From here on, a failed health check must never cause a blind second
             // launch of the very same build. Only reopen after a confirmed restore.
             var started = restartApplication(
@@ -599,7 +599,7 @@ public sealed partial class ShellUpdateInstaller
                 const string message = "The updated desktop failed to start. The previous version was restored.";
                 reportProgress?.Invoke(message);
                 if (!restartApplication(executable, installDirectory, updateRoot, string.Empty, message))
-                    throw new IOException(message + " Reopen XCP-ng Center manually.");
+                    throw new IOException(message + $" Reopen {ShellBranding.ShortName} manually.");
             }
             exitCode = started ? 0 : 1;
         }
@@ -1153,7 +1153,7 @@ public sealed partial class ShellUpdateInstaller
         }
         catch (Exception ex) when (ex is not RestartStateUnknownException)
         {
-            Trace.WriteLine($"Could not restart XCP-ng Center after update: {ex}");
+            Trace.WriteLine($"Could not restart {ShellBranding.ShortName} after update: {ex}");
             return false;
         }
     }
@@ -1164,7 +1164,7 @@ public sealed partial class ShellUpdateInstaller
         {
             using var process = Process.GetProcessById(processId);
             if (!process.HasExited && !process.WaitForExit(300_000))
-                throw new TimeoutException("XCP-ng Center did not exit in time for the update.");
+                throw new TimeoutException($"{ShellBranding.ShortName} did not exit in time for the update.");
         }
         catch (ArgumentException)
         {
