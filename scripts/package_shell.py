@@ -289,6 +289,10 @@ Name "{PRODUCT} {version}"
 OutFile "{nsis_string(destination)}"
 InstallDir "$PROGRAMFILES64\\{PRODUCT}"
 Var ExistingInstallDirectory
+Var CacheDirectory
+Var PreviousCache
+Var CacheBackedUp
+Var CacheCreated
 RequestExecutionLevel admin
 SetCompressor zlib
 SetCompress off
@@ -322,18 +326,55 @@ Function SelectInstallDirectory
 FunctionEnd
 
 Section
+  StrCpy $0 -1
+  StrCpy $CacheBackedUp 0
+  StrCpy $CacheCreated 0
+  StrCpy $PreviousCache ""
+  StrCpy $CacheDirectory "$PROGRAMFILES64\\Qutzl\\XcpNgCenter.Shell\\InstallerCache\\{version}"
   ClearErrors
-  SetOutPath "$PROGRAMFILES64\\Qutzl\\XcpNgCenter.Shell\\InstallerCache\\{version}"
+  SetOutPath "$CacheDirectory"
   IfErrors failed
+  IfFileExists "$CacheDirectory\\installer.msi" 0 stage
+  GetTempFileName $PreviousCache "$CacheDirectory"
+  IfErrors failed
+  Delete "$PreviousCache"
+  IfErrors failed
+  Rename "$CacheDirectory\\installer.msi" "$PreviousCache"
+  IfErrors failed
+  StrCpy $CacheBackedUp 1
+stage:
+  StrCpy $CacheCreated 1
+  ClearErrors
   File /oname=installer.msi "{nsis_string(Path(msi).resolve())}"
   IfErrors failed
   DetailPrint "Installing {PRODUCT} with Windows Installer..."
+  ClearErrors
   ExecWait '"$SYSDIR\\msiexec.exe" /i "$OUTDIR\\installer.msi" /qn /norestart INSTALLFOLDER="$INSTDIR"' $0
+  IfErrors failed
   StrCmp $0 0 finished
   StrCmp $0 3010 reboot
   StrCmp $0 1641 reboot
 failed:
+  StrCmp $CacheCreated 1 0 restore_cache
+  Delete "$CacheDirectory\\installer.msi"
+restore_cache:
+  StrCmp $CacheBackedUp 1 0 cleanup_temporary
+  ClearErrors
+  Rename "$PreviousCache" "$CacheDirectory\\installer.msi"
+  IfErrors restore_failed
+  StrCpy $PreviousCache ""
+cleanup_temporary:
+  StrCmp $PreviousCache "" cleanup_directory
+  Delete "$PreviousCache"
+cleanup_directory:
+  SetOutPath "$EXEDIR"
+  RMDir "$CacheDirectory"
+report_failure:
   MessageBox MB_ICONSTOP "Windows Installer could not complete setup (exit $0). Check the Windows Installer event log for details." /SD IDOK
+  SetErrorLevel 1
+  Abort
+restore_failed:
+  MessageBox MB_ICONSTOP "Setup failed and could not restore the previous repair source. It is retained at $PreviousCache." /SD IDOK
   SetErrorLevel 1
   Abort
 reboot:
@@ -341,6 +382,9 @@ reboot:
   SetErrorLevel 3010
   Goto finished
 finished:
+  StrCmp $CacheBackedUp 1 0 complete
+  Delete "$PreviousCache"
+complete:
 SectionEnd
 '''
     return source

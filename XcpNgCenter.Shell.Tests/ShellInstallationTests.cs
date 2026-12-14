@@ -93,11 +93,19 @@ public sealed class ShellInstallationTests : IDisposable
         var install = Path.Combine(_root, "portable");
         Directory.CreateDirectory(payload);
         Directory.CreateDirectory(install);
+        var executable = OperatingSystem.IsWindows() ? "XcpNgCenter.Shell.exe" : "XcpNgCenter.Shell";
+        File.WriteAllText(Path.Combine(payload, executable), "new executable");
+        File.Copy(typeof(ShellUpdateInstaller).Assembly.Location, Path.Combine(payload, "XcpNgCenter.Shell.dll"));
+        File.WriteAllText(Path.Combine(payload, "XcpNgCenter.Shell.runtimeconfig.json"), "{}");
         File.WriteAllText(Path.Combine(payload, ShellInstallation.MarkerFileName), "{}");
         var backup = Path.Combine(_root, "backup");
-        Assert.Throws<InvalidDataException>(() => ShellUpdateInstaller.ApplyPayload(payload, install, backup));
+        var error = Assert.Throws<InvalidDataException>(() => ShellUpdateInstaller.ApplyPayload(payload, install, backup));
+        Assert.Equal("Portable update packages cannot contain installation ownership metadata.", error.Message);
         Assert.False(Directory.Exists(backup));
         Assert.False(File.Exists(Path.Combine(install, ShellInstallation.MarkerFileName)));
+        File.Delete(Path.Combine(payload, ShellInstallation.MarkerFileName));
+        ShellUpdateInstaller.ApplyPayload(payload, install, backup);
+        Assert.Equal("new executable", File.ReadAllText(Path.Combine(install, executable)));
     }
 
     private void WriteMarker(string contents) => File.WriteAllText(Path.Combine(_root, ShellInstallation.MarkerFileName), contents);

@@ -4,6 +4,29 @@ Last updated: 2026-12-14 (local date). Desktop installers and signing follow-up.
 
 ## Start here
 
+### Setup failure cleanup and first native run (2026-12-14)
+
+Setup now backs up a pre-existing cached MSI before extracting its own
+source, restores the original bytes on failure, and removes newly staged
+files and an empty version directory. Successful setup removes its
+temporary backup. Six real NSIS runtime checks execute this generated
+logic without elevation in an isolated directory, substituting controlled
+MSI results. They cover failure with new and existing caches, retention of
+unowned files, success and the reboot-required exit code. Native MSI
+lifecycle acceptance remains separate.
+
+The payload-ownership rejection regression now supplies every required
+payload file, checks the ownership-specific message, and successfully
+applies the same payload after the marker is removed. Missing-file
+validation can no longer hide loss of the ownership guard.
+
+The first run of `7c089f9d` built MSI/DEB/RPM and passed all Ubuntu package
+lifecycle checks, including visible desktop startup. Fedora failed before
+its lifecycle checks because `xorg-x11-utils` is unavailable in Fedora 44.
+Its dependency list now requests `xprop` directly. The build and Debian
+lifecycle steps took about 45 seconds each; the 30-minute cap remains.
+RPM and Windows installer acceptance still need a successful CI run.
+
 ### Installer review follow-up (2026-12-14)
 
 Review of `7c089f9d` confirmed that a real Windows console received empty

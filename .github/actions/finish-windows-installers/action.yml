@@ -56,6 +56,8 @@ runs:
         MSI_PATH: ${{ steps.package.outputs.msi }}
       run: |
         $compiler = ./scripts/Get-NsisCompiler.ps1
+        python scripts/test_windows_setup_cache.py --nsis-compiler $compiler --evidence-directory artifacts/installer-acceptance-windows-cache
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         python scripts/package_shell.py windows-exe --msi $env:MSI_PATH --version $env:RELEASE_VERSION --output-directory dist/installers --nsis-compiler $compiler
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         $setups = @(Get-ChildItem -LiteralPath dist/installers -Filter '*.exe' -File)
@@ -97,5 +99,7 @@ runs:
       if: always()
       with:
         name: installer-acceptance-windows
-        path: artifacts/installer-acceptance-windows
+        path: |
+          artifacts/installer-acceptance-windows
+          artifacts/installer-acceptance-windows-cache
         if-no-files-found: ignore

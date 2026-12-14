@@ -31,6 +31,8 @@ download, and use Settings > Apps for removal. The EXE retains its exact MSI
 under `%ProgramFiles%\Qutzl\XcpNgCenter.Shell\InstallerCache\<version>` for
 repair. This protected source cache is removed on uninstall. Keep a standalone
 MSI available if you install directly from an MSI and later need repair.
+Failed setup removes its newly staged MSI or restores a pre-existing repair
+source. Cleanup removes only setup-created files and empty directories.
 
 From an elevated command prompt, substitute the downloaded filenames below.
 MSI exit code 0 means success; 3010 means success with a restart required.
@@ -127,6 +129,10 @@ the production application. Linux acceptance checks install, upgrade,
 obsolete-file removal, PATH launch, desktop startup, reinstall and removal.
 Both platforms check preservation of a unique probe in the actual per-user
 settings directory. Smoke launches use isolated profiles and synthetic data.
+Six Windows sandbox checks execute the generated NSIS cache logic with
+simulated MSI results, covering failure cleanup, preservation of an existing
+repair source, successful replacement and a required restart. These checks
+run without elevation and complement the real MSI lifecycle checks.
 An additional Windows check launches the application from a hidden, isolated
 console and reads that console's screen buffer, so redirected stdout cannot
 mask missing interactive version output. Linux package staging retains
