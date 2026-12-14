@@ -12,7 +12,7 @@ on:
         type: string
         default: "1"
       attach_artifacts:
-        description: "Build and attach self-contained win-x64 zip + linux-x64 tar.gz"
+        description: "Build Windows ZIP/EXE/MSI and Linux tar.gz/DEB/RPM downloads"
         required: true
         type: boolean
         default: true
@@ -151,6 +151,9 @@ jobs:
           }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Path 'artifacts/windows-release/*' -DestinationPath "dist/XcpNgCenter.Shell-win-x64-$env:RELEASE_VERSION.zip"
+          $archive = Get-Item -LiteralPath "dist/XcpNgCenter.Shell-win-x64-$env:RELEASE_VERSION.zip"
+          $hash = (Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText($archive.FullName + '.sha256', "$hash  $($archive.Name)`n", [Text.UTF8Encoding]::new($false))
           ./scripts/Test-WindowsInstall.ps1 -InstallDirectory artifacts/windows-release -ArchivePath "dist/XcpNgCenter.Shell-win-x64-$env:RELEASE_VERSION.zip"
 
       - name: Verify packaged Windows executable
@@ -170,7 +173,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: release-win-x64
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/*.zip.sha256
           if-no-files-found: error
 
   publish-linux:
@@ -220,15 +225,58 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: release-linux-x64
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/*.tar.gz.sha256
           if-no-files-found: error
+
+  native-installer-packages:
+    needs: [prepare, publish-windows, publish-linux]
+    if: ${{ inputs.attach_artifacts }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-native-installers
+        with:
+          windows-artifact: release-win-x64
+          linux-artifact: release-linux-x64
+          version: ${{ needs.prepare.outputs.version }}
+          artifact-prefix: release
+
+  finish-windows-installers:
+    needs: [prepare, native-installer-packages]
+    if: ${{ inputs.attach_artifacts }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      WINDOWS_SIGNING_ENDPOINT: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
+      WINDOWS_SIGNING_ACCOUNT: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+      WINDOWS_SIGNING_PROFILE: ${{ vars.WINDOWS_SIGNING_PROFILE }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/finish-windows-installers
+        with:
+          version: ${{ needs.prepare.outputs.version }}
+          sign: ${{ vars.WINDOWS_SIGNING_ENABLED || 'false' }}
+          artifact-prefix: release
 
   publish-release:
     # Build and smoke jobs use read-only tokens; only publication needs write access.
     permissions:
       contents: write
-    needs: [prepare, publish-windows, publish-linux]
-    if: ${{ always() && inputs.attach_artifacts && needs.publish-windows.result == 'success' && needs.publish-linux.result == 'success' }}
+    needs: [prepare, publish-windows, publish-linux, native-installer-packages, finish-windows-installers]
+    if: ${{ always() && inputs.attach_artifacts && needs.publish-windows.result == 'success' && needs.publish-linux.result == 'success' && needs.native-installer-packages.result == 'success' && needs.finish-windows-installers.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

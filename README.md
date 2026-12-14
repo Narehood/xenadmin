@@ -8,14 +8,16 @@ The published app is **XCP-ng Center Shell** (codename Awa), an Avalonia client 
 
 ## Get the app
 
-Download the latest stable release from [GitHub Releases](https://github.com/Narehood/xenadmin/releases/latest). Tags look like `v2026.9.22.2`. Each release has two portable archives:
+Download a stable release from [GitHub Releases](https://github.com/Narehood/xenadmin/releases/latest). Tags look like `v2026.9.22.2`. Releases built with the installer workflow offer these downloads:
 
-| Platform | Archive |
+| Platform | Downloads |
 |----------|---------|
-| Windows x64 | `XcpNgCenter.Shell-win-x64-<version>.zip` |
-| Linux x64 | `XcpNgCenter.Shell-linux-x64-<version>.tar.gz` |
+| Windows x64 | Setup EXE, MSI, portable ZIP |
+| Linux x64 | DEB, RPM, portable tar.gz |
 
-There is no setup wizard. The archive includes the .NET runtime. Extract the whole archive into a folder you can write to, and run it from there. Leave the shell files at the root of that folder, next to `INSTALL.TXT`.
+All formats include the .NET runtime. See [installation and upgrades](docs/desktop-installers.md) for setup, silent deployment, repair and removal. Installers keep user settings and connections. Installer-managed copies use installer upgrades through **View release**.
+
+For a portable copy, extract the whole archive into a folder you can write to, and run it from there. Leave the shell files at the root of that folder, next to `INSTALL.TXT`.
 
 In-app updates replace files in that folder once the installed shell includes the current updater. A shell from before that updater still runs its own update code, so extract a current release into the same folder once. Later updates can replace files in place. A folder under Program Files works, and each update will ask for administrator approval.
 

@@ -35,8 +35,18 @@ def generate(repository, version, codename="Awa", notes_only=False):
         lines.extend(["", "CI artifacts: download `drop-shell-linux-x64` / `drop-shell-win-x64` "
                       "from the Test Builds workflow on the branch used for this release."])
     else:
-        lines.extend(["", "## Downloads", "", f"- `XcpNgCenter.Shell-win-x64-{version}.zip`",
-                      f"- `XcpNgCenter.Shell-linux-x64-{version}.tar.gz`"])
+        lines.extend(["", "## Downloads", "",
+                      f"- Windows setup wizard: `XcpNgCenter.Shell-Setup-win-x64-{version}.exe`",
+                      f"- Windows Installer package: `XcpNgCenter.Shell-win-x64-{version}.msi`",
+                      f"- Portable Windows: `XcpNgCenter.Shell-win-x64-{version}.zip`",
+                      f"- Debian/Ubuntu: `xcp-ng-center-shell_{version}_amd64.deb`",
+                      f"- RPM: `xcp-ng-center-shell-{version}-1.x86_64.rpm`",
+                      f"- Portable Linux: `XcpNgCenter.Shell-linux-x64-{version}.tar.gz`", "",
+                      "Each download has a SHA-256 sidecar. Installers keep saved connections and settings in the user profile. "
+                      "Installer-managed copies are upgraded through the installer or native package manager. "
+                      "Portable archives retain in-app installation of updates.", "",
+                      "See [installation and upgrades](https://github.com/Narehood/xenadmin/blob/development/docs/desktop-installers.md) "
+                      "for silent deployment, repair and removal."])
     return "\n".join(lines) + "\n"
 
 

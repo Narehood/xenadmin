@@ -56,6 +56,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Publish failed for $RuntimeIdentifier." }
 
     Copy-Item -LiteralPath 'XcpNgCenter.Shell/packaging/INSTALL.TXT' -Destination $publishRoot -Force
+    $publishedVersion = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $publishRoot 'XcpNgCenter.Shell.dll')).Version.ToString(4)
+    $packageMetadata = @{ version = $publishedVersion; runtimeIdentifier = $RuntimeIdentifier } | ConvertTo-Json
+    [IO.File]::WriteAllText((Join-Path $publishRoot 'package-version.json'), $packageMetadata, [Text.UTF8Encoding]::new($false))
     if ($WindowsStagingDirectory) { return }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $archive) | Out-Null
     # Existing updaters require the shell and runtime files at the archive root.
@@ -69,6 +72,8 @@ try {
         tar -C $publishRoot -czf $archive .
         if ($LASTEXITCODE -ne 0) { throw 'Could not create the Linux archive.' }
     }
+    $archiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText($archive + '.sha256', "$archiveHash  $([IO.Path]::GetFileName($archive))`n", [Text.UTF8Encoding]::new($false))
 }
 finally {
     Pop-Location

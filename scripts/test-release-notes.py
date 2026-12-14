@@ -48,6 +48,10 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertIn("_90 commit(s) since v2026.9.1.1._", result)
         self.assertNotIn("Foreign release", result)
         self.assertIn("XcpNgCenter.Shell-linux-x64-2026.10.4.1.tar.gz", result)
+        self.assertIn("XcpNgCenter.Shell-Setup-win-x64-2026.10.4.1.exe", result)
+        self.assertIn("XcpNgCenter.Shell-win-x64-2026.10.4.1.msi", result)
+        self.assertIn("xcp-ng-center-shell_2026.10.4.1_amd64.deb", result)
+        self.assertIn("xcp-ng-center-shell-2026.10.4.1-1.x86_64.rpm", result)
 
     def test_notes_only_uses_the_same_history_and_points_to_ci_artifacts(self):
         result = notes.generate(self.repository, "2026.10.4.1", notes_only=True)

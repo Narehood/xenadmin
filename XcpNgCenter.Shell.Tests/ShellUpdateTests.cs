@@ -74,6 +74,24 @@ public sealed class ShellUpdateTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SelectPlatformAsset_StillUsesPortableArchiveWhenInstallersArePresent(bool windows)
+    {
+        string[] names = ["XcpNgCenter.Shell-Setup-win-x64-2026.8.14.2.exe",
+            "XcpNgCenter.Shell-win-x64-2026.8.14.2.msi", "xcp-ng-center-shell_2026.8.14.2_amd64.deb",
+            "xcp-ng-center-shell-2026.8.14.2-1.x86_64.rpm", "XcpNgCenter.Shell-win-x64-2026.8.14.2.zip.sha256"];
+        var assets = names.Select(name => new ShellUpdateAsset(name,
+            "https://github.com/Narehood/xenadmin/releases/download/v2026.8.14.2/" + name, 123, ValidDigest)).ToList();
+        Assert.Null(ShellGitHubUpdateChecker.SelectPlatformAsset(assets, ReleaseVersion, windows, !windows, Architecture.X64));
+        var portable = windows ? "XcpNgCenter.Shell-win-x64-2026.8.14.2.zip" : "XcpNgCenter.Shell-linux-x64-2026.8.14.2.tar.gz";
+        var expected = new ShellUpdateAsset(portable,
+            "https://github.com/Narehood/xenadmin/releases/download/v2026.8.14.2/" + portable, 123, ValidDigest);
+        assets.Add(expected);
+        Assert.Equal(expected, ShellGitHubUpdateChecker.SelectPlatformAsset(assets, ReleaseVersion, windows, !windows, Architecture.X64));
+    }
+
+    [Theory]
     [InlineData(true, false, false, false, true)]  // protected probe miss
     [InlineData(true, true, false, false, false)] // writable non-protected
     [InlineData(true, true, true, false, true)]   // Program Files + VirtualStore false positive

@@ -226,7 +226,10 @@ def check_linux_desktop(executable, environment, profile, evidence):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--archive", required=True, type=Path)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--archive", type=Path)
+    source.add_argument("--installed-directory", type=Path)
+    parser.add_argument("--expected-version")
     parser.add_argument("--rid", required=True, choices=("win-x64", "linux-x64"))
     parser.add_argument("--evidence-directory", required=True, type=Path)
     parser.add_argument("--desktop", action="store_true", help="Require a visible native main window.")
@@ -234,19 +237,29 @@ def main():
     args = parser.parse_args()
     evidence = args.evidence_directory.resolve()
     evidence.mkdir(parents=True, exist_ok=True)
-    report = {"rid": args.rid, "archive": args.archive.name, "passed": False}
+    report = {"rid": args.rid, "archive": args.archive.name if args.archive else None, "passed": False}
     try:
         require(os.name == "nt" if args.rid == "win-x64" else sys.platform.startswith("linux"), "Run each package on its native operating system.")
-        with args.archive.open("rb") as package:
-            report["sha256"] = hashlib.file_digest(package, "sha256").hexdigest()
+        if args.archive:
+            with args.archive.open("rb") as package:
+                report["sha256"] = hashlib.file_digest(package, "sha256").hexdigest()
         with tempfile.TemporaryDirectory(prefix="xcpng-package-smoke-") as temporary:
             scratch = Path(temporary).resolve()
-            payload = scratch / "payload"
-            payload.mkdir()
-            if args.rid == "win-x64":
+            payload = args.installed_directory.resolve() if args.installed_directory else scratch / "payload"
+            if args.installed_directory:
+                require(payload.is_dir(), "The installed application directory does not exist.")
+                installed = json.loads((payload / "XcpNgCenter.Shell.installation.json").read_text(encoding="utf-8"))
+                require(installed.get("schemaVersion") == 1, "Missing native installation metadata.")
+                require(installed.get("packageType") in (("msi",) if args.rid == "win-x64" else ("deb", "rpm")), "Incorrect installed package type.")
+                if args.expected_version:
+                    require(installed.get("version") == args.expected_version, "Installed package metadata has the wrong version.")
+                report["installation"] = installed
+            elif args.rid == "win-x64":
+                payload.mkdir()
                 with zipfile.ZipFile(args.archive) as archive:
                     archive.extractall(payload)
             else:
+                payload.mkdir()
                 with tarfile.open(args.archive, "r:gz") as archive:
                     archive.extractall(payload, filter="data")
 
@@ -296,6 +309,11 @@ def main():
             environment["DOTNET_STARTUP_HOOKS"] = str(scratch / "missing-startup-hook.dll")
             environment["DOTNET_ROOT"] = str(scratch / "missing-shared-runtime")
             environment["DOTNET_ROOT_X64"] = environment["DOTNET_ROOT"]
+            if args.expected_version:
+                version = subprocess.run([str(executable), "--version"], env=environment, capture_output=True, text=True, timeout=30)
+                require(version.returncode == 0 and version.stdout.strip() == args.expected_version,
+                        "Installed executable does not report the expected release version.")
+                report["executableVersion"] = version.stdout.strip()
             report["helpers"] = check_helpers(executable, environment, evidence)
             require(not args.window_manager or args.desktop, "--window-manager requires --desktop.")
             if args.desktop:

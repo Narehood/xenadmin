@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Regression checks for package identities, version ordering, and payload ownership."""
+
+import io
+import json
+from pathlib import Path
+import tempfile
+import tarfile
+import unittest
+import xml.etree.ElementTree as ET
+import zipfile
+
+import package_shell as packaging
+
+
+NS = {"w": packaging.WIX_NAMESPACE}
+
+
+class InstallerPackagingTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="xcpng-packaging-unit-")
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.payload = self.root / "payload"
+        self.payload.mkdir()
+        for name in ("XcpNgCenter.Shell.exe", "XcpNgCenter.Shell.dll", "LICENSE", "THIRD-PARTY-NOTICES.txt", "INSTALL.TXT"):
+            (self.payload / name).write_text(name, encoding="utf-8")
+        (self.payload / "en").mkdir()
+        (self.payload / "en/resources.dll").write_bytes(b"localized assembly")
+
+    def source(self, version="2026.12.14.1", fixture=False):
+        source, code = packaging.create_msi_source(self.payload, version, self.root / ("source-" + version), fixture)
+        return ET.parse(source), code
+
+    def test_msi_versions_preserve_date_and_entire_revision_order(self):
+        versions = ("2025.12.31.65534", "2026.1.1.0", "2026.2.28.65534", "2026.3.1.0",
+                    "2028.2.28.65534", "2028.2.29.0", "2028.2.29.65534", "2028.3.1.0")
+        mapped = [tuple(map(int, packaging.msi_version(version).split("."))) for version in versions]
+        self.assertEqual(mapped, sorted(mapped))
+        self.assertEqual(len(mapped), len(set(mapped)))
+        for major, minor, revision in mapped:
+            self.assertLessEqual(major, 255)
+            self.assertLessEqual(minor, 255)
+            self.assertLessEqual(revision, 65534)
+
+    def test_invalid_release_versions_are_rejected(self):
+        for version in ("2026.12.14", "2026.12.14.-1", "2026.12.14.65535", "2026.02.14.1",
+                        "2026.2.30.1", "2026.12.14.1 /bad", "2026.12.14.1\n"):
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                packaging.msi_version(version)
+
+    def test_product_codes_change_and_file_components_remain_stable(self):
+        old, old_code = self.source("2026.12.14.1")
+        new, new_code = self.source("2026.12.15.1")
+        self.assertNotEqual(old_code, new_code)
+        old_components = {node.attrib["Id"]: node.attrib["Guid"] for node in old.findall(".//w:Component", NS)}
+        new_components = {node.attrib["Id"]: node.attrib["Guid"] for node in new.findall(".//w:Component", NS)}
+        for name in ("XcpNgCenter.Shell.exe", "en/resources.dll"):
+            component = packaging.identifier("C_", name)
+            self.assertEqual(old_components[component], new_components[component])
+        self.assertEqual(self.source("2026.12.14.1")[1], old_code)
+
+    def test_fixtures_cannot_upgrade_regular_installs(self):
+        regular, _ = self.source()
+        fixture, _ = self.source(fixture=True)
+        product = regular.find("w:Product", NS)
+        test_product = fixture.find("w:Product", NS)
+        self.assertNotEqual(product.attrib["UpgradeCode"], test_product.attrib["UpgradeCode"])
+        fixture_registration = fixture.findall(".//w:RegistryValue", NS)
+        self.assertTrue(all(".InstallerTests" in value.attrib["Key"] for value in fixture_registration))
+
+    def test_all_windows_payload_files_are_tracked(self):
+        tree, _ = self.source()
+        files = tree.findall(".//w:File", NS)
+        self.assertEqual(len(packaging.payload_files(self.payload)) + 1, len(files))
+        self.assertIn(packaging.MARKER, {node.attrib["Name"] for node in files})
+        for component in tree.findall(".//w:Component", NS):
+            self.assertEqual("yes", component.attrib["Win64"])
+        references = {node.attrib["Id"] for node in tree.findall(".//w:ComponentRef", NS)}
+        self.assertEqual(references, {node.attrib["Id"] for node in tree.findall(".//w:Component", NS)})
+
+    def test_shortcuts_and_repair_cache_belong_to_the_msi(self):
+        tree, _ = self.source()
+        shortcut = tree.find(".//w:Shortcut", NS)
+        self.assertEqual("ApplicationMenuFolder", shortcut.attrib["Directory"])
+        cached_source = tree.find(".//w:RemoveFolder[@Id='RemoveCachedInstaller']", NS)
+        self.assertEqual("uninstall", cached_source.attrib["On"])
+        self.assertIsNone(tree.find(".//w:Directory[@Id='AppDataFolder']", NS))
+        self.assertIsNone(tree.find(".//w:Directory[@Id='LocalAppDataFolder']", NS))
+
+    def test_payload_metadata_requires_matching_platform_and_canonical_version(self):
+        path = self.payload / "package-version.json"
+        path.write_text(json.dumps({"version": "2026.12.14.1", "runtimeIdentifier": "win-x64"}))
+        self.assertEqual("2026.12.14.1", packaging.published_version(self.payload, "win-x64"))
+        with self.assertRaisesRegex(ValueError, "runtime identifier"):
+            packaging.published_version(self.payload, "linux-x64")
+        path.write_text(json.dumps({"version": "2026.012.14.1", "runtimeIdentifier": "win-x64"}))
+        with self.assertRaises(ValueError):
+            packaging.published_version(self.payload, "win-x64")
+
+    def test_msi_upgrade_is_transactional_and_blocks_downgrades(self):
+        tree, _ = self.source()
+        remove = tree.find(".//w:RemoveExistingProducts", NS)
+        self.assertEqual("InstallInitialize", remove.attrib["After"])
+        self.assertEqual("NOT NEWERVERSIONDETECTED", tree.find(".//w:Condition", NS).text)
+        detect = tree.find(".//w:UpgradeVersion[@Property='NEWERVERSIONDETECTED']", NS)
+        self.assertEqual("yes", detect.attrib["OnlyDetect"])
+
+    def test_exe_wraps_msi_and_preserves_windows_installer_exit_codes(self):
+        msi = self.root / "example.msi"
+        msi.write_bytes(b"signed MSI payload")
+        script = packaging.create_exe_source(msi, "2026.12.14.1", self.root / "setup.exe")
+        self.assertIn('ExecWait \'"$SYSDIR\\msiexec.exe" /i "$OUTDIR\\installer.msi"', script)
+        self.assertIn("RequestExecutionLevel admin", script)
+        self.assertIn("InstallerCache\\2026.12.14.1", script)
+        self.assertIn("StrCmp $0 3010 reboot", script)
+        self.assertNotIn("WriteUninstaller", script)
+        self.assertNotIn("System::", script)
+        self.assertNotIn("nsDialogs::", script)
+
+    def test_nsis_literals_cannot_inject_commands(self):
+        self.assertEqual('a$$b$\\"c', packaging.nsis_string('a$b"c'))
+        with self.assertRaises(ValueError):
+            packaging.nsis_string("file\nExec bad")
+
+    def test_managed_markers_are_not_accepted_as_portable_payloads(self):
+        (self.payload / packaging.MARKER).write_text(packaging.marker("2026.12.14.1", "msi"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "unmarked"):
+            packaging.payload_files(self.payload)
+
+    def test_zip_traversal_is_rejected_before_extracting(self):
+        archive = self.root / "bad.zip"
+        with zipfile.ZipFile(archive, "w") as package:
+            package.writestr("../escape.txt", "escape")
+        with self.assertRaisesRegex(ValueError, "escapes"):
+            packaging.extract_payload(archive, self.root / "expanded", True)
+        self.assertFalse((self.root / "escape.txt").exists())
+
+    def test_tar_links_are_rejected_before_extracting(self):
+        archive = self.root / "bad.tar.gz"
+        with tarfile.open(archive, "w:gz") as package:
+            link = tarfile.TarInfo("linked-file")
+            link.type = tarfile.SYMTYPE
+            link.linkname = "../escape.txt"
+            package.addfile(link)
+        with self.assertRaisesRegex(ValueError, "regular files"):
+            packaging.extract_payload(archive, self.root / "expanded", False)
+
+    def test_linux_stages_keep_settings_out_of_the_package(self):
+        for kind in ("deb", "rpm"):
+            with self.subTest(kind=kind):
+                stage = self.root / kind
+                packaging.stage_linux(self.payload, stage, "2026.12.14.1", kind)
+                app = stage / packaging.INSTALL_ROOT.lstrip("/")
+                self.assertEqual(kind, json.loads((app / packaging.MARKER).read_text())["packageType"])
+                self.assertEqual((self.payload / "XcpNgCenter.Shell.dll").read_bytes(), (app / "XcpNgCenter.Shell.dll").read_bytes())
+                self.assertTrue((stage / "usr/share/applications/xcp-ng-center-shell.desktop").is_file())
+                self.assertTrue((stage / "usr/bin/xcp-ng-center-shell").is_file())
+                self.assertFalse((stage / "home").exists())
+                self.assertFalse((stage / "etc").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,8 +1,34 @@
 # Astra / Astro handoff
 
-Last updated: 2026-12-11 (local date). Initial review, remediation, and modernization follow-up.
+Last updated: 2026-12-14 (local date). Desktop installers and signing follow-up.
 
 ## Start here
+
+### Native desktop installers (2026-12-14)
+
+The installer workflow adds an NSIS EXE wrapping an msitools/wixl MSI,
+plus native DEB and RPM packages. Portable ZIP and tar.gz downloads remain.
+These builders require no paid tool subscription. The existing Azure
+service signs application files, then the MSI, then the EXE. PR tests have
+no OIDC permission and remain unsigned. Linux packages have SHA-256
+sidecars; no distribution repository or Linux signing key is configured.
+
+`ShellInstallation` recognizes package ownership metadata and blocks
+portable updates at eligibility, preparation, helper launch and file
+replacement. Corrupt markers also block replacement. Portable payloads
+cannot introduce an installation marker. Installed copies link to the
+release page for upgrades through their installer or package manager.
+The `--version` option runs without starting the desktop.
+
+Local validation passed 1,262 Release shell tests, 160 shared tests on
+each of net481 and net10.0, 14 packaging tests,
+7 release-note tests and 14 redistribution-notice tests. The NSIS setup
+source compiled with the pinned, SHA-256-verified 3.13 compiler. PowerShell
+scripts parse under Windows PowerShell 5.1 and workflow/action YAML parses.
+Native MSI/EXE install, major upgrade, repair, removal, and Ubuntu/Fedora
+package lifecycle tests are wired into CI and still require their first
+successful run. See [desktop installers](desktop-installers.md) for paths,
+silent deployment, the MSI version mapping and retained user settings.
 
 ### Batch recovery and desktop review (2026-12-11)
 

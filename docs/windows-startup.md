@@ -1,6 +1,8 @@
 # Windows startup and signing
 
-These checks apply to the portable `XcpNgCenter.Shell.exe`. The classic
+These checks apply to the shell `XcpNgCenter.Shell.exe`. For an installed
+copy, use [installer repair](desktop-installers.md) to restore owned files.
+The classic
 WinForms client has separate logs and requires the .NET Desktop Runtime.
 
 ## Try a single safe launch
@@ -80,7 +82,10 @@ Ordinary builds and PRs do not sign. The release default is unsigned.
 The workflow signs the apphost and six first-party DLLs with SHA-256 and
 an RFC 3161 timestamp. It checks Windows trust, timestamps and matching
 publisher subjects before creating and testing the ZIP. Third-party binaries
-retain their original signatures. Verify the first signed download on a
+retain their original signatures. Native installers use that same signed
+payload. The MSI is signed before embedding it in the EXE, which is then
+signed separately. Both installers must pass publisher and timestamp checks
+and native installation acceptance before release. Verify a signed download on a
 clean Windows device under the deployment policy in use.
 
 [SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)

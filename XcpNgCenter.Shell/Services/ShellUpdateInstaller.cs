@@ -148,6 +148,12 @@ public sealed partial class ShellUpdateInstaller
 
     public bool CanInstallInPlace(out string reason)
     {
+        if (ShellInstallation.GetUpdateInstructions(_installDirectory) is { } instructions)
+        {
+            reason = instructions;
+            return false;
+        }
+
         if ((!_isWindows && !_isLinux) || _architecture != Architecture.X64)
         {
             reason = "Automatic installation is currently available for Windows x64 and Linux x64 builds.";
@@ -265,6 +271,8 @@ public sealed partial class ShellUpdateInstaller
 
     public PreparedShellUpdate? TryGetPreparedUpdate(ShellUpdateOffer offer)
     {
+        if (ShellInstallation.GetUpdateInstructions(_installDirectory) != null)
+            return null;
         try
         {
             var updateRoot = GetUpdateRoot(offer.Version);
@@ -382,6 +390,7 @@ public sealed partial class ShellUpdateInstaller
     public async Task StartApplyHelperAsync(PreparedShellUpdate update)
     {
         ArgumentNullException.ThrowIfNull(update);
+        ShellInstallation.EnsurePortable(_installDirectory);
         var expectedRoot = GetUpdateRoot(update.Version);
         if (!PathEquals(update.UpdateRoot, expectedRoot)
             || !string.Equals(update.ExecutableName, GetExecutableName(_isWindows), StringComparison.Ordinal))
@@ -1018,6 +1027,7 @@ public sealed partial class ShellUpdateInstaller
         string backupDirectory,
         Version? expectedVersion = null)
     {
+        ShellInstallation.EnsurePortable(installDirectory);
         ValidatePayload(payloadDirectory, GetExecutableName(OperatingSystem.IsWindows()), expectedVersion);
         RejectPathLinks(payloadDirectory);
         RejectPathLinks(installDirectory);
@@ -1409,6 +1419,8 @@ public sealed partial class ShellUpdateInstaller
 
     private static void ValidatePayload(string payloadDirectory, string executableName, Version? expectedVersion = null)
     {
+        if (ShellInstallation.GetUpdateInstructions(payloadDirectory) != null)
+            throw new InvalidDataException("Portable update packages cannot contain installation ownership metadata.");
         var executable = Path.Combine(payloadDirectory, executableName);
         var managedAssembly = Path.Combine(payloadDirectory, "XcpNgCenter.Shell.dll");
         var runtimeConfig = Path.Combine(payloadDirectory, "XcpNgCenter.Shell.runtimeconfig.json");

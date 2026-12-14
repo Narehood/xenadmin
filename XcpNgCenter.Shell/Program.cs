@@ -15,6 +15,12 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        if (args is ["--version"])
+        {
+            Console.WriteLine(ShellVersionInfo.Current.ToString(4));
+            return;
+        }
+
         if (ShellUpdateInstaller.TryRunBootstrapMode(args, out var bootstrapExitCode)
             || ShellUpdateInstaller.TryRunProtectedCleanupMode(args, out bootstrapExitCode))
         {
