@@ -1,4 +1,4 @@
-XCP-ng Center Shell — portable install
+XCP-NG Center - Unofficial — portable install
 ======================================
 
 This archive is a portable build. There is no setup wizard and nothing is
@@ -8,7 +8,7 @@ files sit at the root of this archive, so extract it into a folder of its own.
 Windows (.zip)
 --------------
 1. Create a folder you own and can write to, for example:
-     %USERPROFILE%\Apps\XCP-ng Center Shell
+     %USERPROFILE%\Apps\XCP-NG Center - Unofficial
    Prefer a user-writable location. Installing under Program Files works, but
    in-app updates will ask for Administrator approval each time.
 2. Extract the entire archive into that folder.

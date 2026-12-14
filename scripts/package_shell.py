@@ -20,7 +20,8 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parent.parent
-PRODUCT = "XCP-ng Center Shell"
+PRODUCT = "XCP-NG Center - Unofficial"
+LEGACY_PRODUCT = "XCP-ng Center Shell"
 PUBLISHER = "Qutzl LLC"
 PACKAGE = "xcp-ng-center-shell"
 INSTALL_ROOT = "/opt/" + PACKAGE
@@ -130,13 +131,16 @@ def identifier(prefix, name):
     return prefix + hashlib.sha256(name.casefold().encode("utf-8")).hexdigest()[:32]
 
 
-def create_msi_source(payload, version, output, fixture=False):
+def create_msi_source(payload, version, output, fixture=False, legacy_fixture=False):
     """Keep component GUIDs stable by path; each release receives a new product code."""
     payload, output = Path(payload).resolve(), Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     family = FIXTURE_UPGRADE_CODE if fixture else UPGRADE_CODE
     product_code = str(uuid.uuid5(family, version)).upper()
-    product_name = PRODUCT + (" Installer Tests" if fixture else "")
+    if legacy_fixture and not fixture:
+        raise ValueError("Legacy branding is only available to isolated lifecycle fixtures.")
+    product_name = (LEGACY_PRODUCT if legacy_fixture else PRODUCT) + (" Installer Tests" if fixture else "")
+    icon_id = "ApplicationIcon" if legacy_fixture else "ApplicationIcon.exe"
     registry_key = r"Software\Qutzl\XcpNgCenter.Shell" + (".InstallerTests" if fixture else "")
     cache_name = "XcpNgCenter.Shell" + (".InstallerTests" if fixture else "")
     document = ET.Element(f"{{{WIX_NAMESPACE}}}Wix")
@@ -147,8 +151,11 @@ def create_msi_source(payload, version, output, fixture=False):
     wix(product, "Property", Id="ARPCOMMENTS", Value=f"{PRODUCT} {version}")
     wix(product, "Property", Id="XCPNGRELEASEVERSION", Value=version)
     wix(product, "Property", Id="ARPURLINFOABOUT", Value="https://github.com/Narehood/xenadmin")
-    wix(product, "Property", Id="ARPPRODUCTICON", Value="ApplicationIcon")
-    wix(product, "Icon", Id="ApplicationIcon", SourceFile=str(ROOT / "XcpNgCenter.Shell/Assets/Images/AppIcon.ico"))
+    wix(product, "Property", Id="ARPPRODUCTICON", Value=icon_id)
+    # Match the shortcut target's extension in the cached icon's identifier.
+    # Windows can extract the compact ICO data under this executable identity.
+    icon_source = ROOT / "XcpNgCenter.Shell/Assets/Images/AppIcon.ico"
+    wix(product, "Icon", Id=icon_id, SourceFile=str(icon_source))
     search = wix(product, "Property", Id="INSTALLFOLDER", Secure="yes")
     wix(search, "RegistrySearch", Id="PreviousInstallDirectory", Root="HKLM", Key=registry_key,
         Name="InstallDirectory", Type="raw", Win64="yes")
@@ -159,7 +166,7 @@ def create_msi_source(payload, version, output, fixture=False):
         Property="NEWERVERSIONDETECTED")
     wix(product, "Property", Id="PREVIOUSVERSIONSINSTALLED", Secure="yes")
     wix(product, "Property", Id="NEWERVERSIONDETECTED", Secure="yes")
-    wix(product, "Condition", Message="A newer version of XCP-ng Center Shell is already installed.").text = "NOT NEWERVERSIONDETECTED"
+    wix(product, "Condition", Message=f"A newer version of {PRODUCT} is already installed.").text = "NOT NEWERVERSIONDETECTED"
     sequence = wix(product, "InstallExecuteSequence")
     wix(sequence, "RemoveExistingProducts", After="InstallInitialize")
 
@@ -196,7 +203,7 @@ def create_msi_source(payload, version, output, fixture=False):
         file = wix(component, "File", Id=file_id, Source=str(source), Name=name, KeyPath="yes")
         if relative == "XcpNgCenter.Shell.exe":
             wix(file, "Shortcut", Id="ApplicationShortcut", Directory="ApplicationMenuFolder",
-                Name=product_name, WorkingDirectory="INSTALLFOLDER", Icon="ApplicationIcon")
+                Name=product_name, WorkingDirectory="INSTALLFOLDER", Icon=icon_id, IconIndex="0")
         wix(feature, "ComponentRef", Id=component_id)
 
     for relative, directory in list(directories.items()) + [("menu", menu)]:
@@ -254,13 +261,13 @@ def verify_cached_installer_removal(msi, expected_filename):
         raise RuntimeError("The MSI must contain exactly one correct cached-installer removal rule.")
 
 
-def build_msi(payload, version, output_directory, fixture=False):
+def build_msi(payload, version, output_directory, fixture=False, legacy_fixture=False):
     output_directory = Path(output_directory).resolve()
     output_directory.mkdir(parents=True, exist_ok=True)
     name = ("fixture-" if fixture else "XcpNgCenter.Shell-win-x64-") + version + ".msi"
     destination = output_directory / name
     with tempfile.TemporaryDirectory(prefix="xcpng-msi-build-") as scratch:
-        source, code = create_msi_source(payload, version, scratch, fixture)
+        source, code = create_msi_source(payload, version, scratch, fixture, legacy_fixture)
         run(["wixl", "--arch", "x64", "--output", destination, source])
         verify_cached_installer_removal(destination, "")
         run(["msibuild", destination, "-q",
@@ -285,7 +292,9 @@ def create_exe_source(msi, version, destination):
     # Only built-in NSIS pages/instructions are used. No unsigned plug-in DLLs
     # are extracted by the setup wizard on Smart App Control machines.
     source = f'''Unicode true
-Name "{PRODUCT} {version}"
+!include "MUI2.nsh"
+Name "{PRODUCT}"
+Caption "{PRODUCT} Setup"
 OutFile "{nsis_string(destination)}"
 InstallDir "$PROGRAMFILES64\\{PRODUCT}"
 Var ExistingInstallDirectory
@@ -297,6 +306,15 @@ RequestExecutionLevel admin
 SetCompressor zlib
 SetCompress off
 Icon "{nsis_string(ROOT / 'XcpNgCenter.Shell/Assets/Images/AppIcon.ico')}"
+!define MUI_ICON "{nsis_string(ROOT / 'XcpNgCenter.Shell/Assets/Images/AppIcon.ico')}"
+!define MUI_BGCOLOR FFFFFF
+!define MUI_TEXTCOLOR 20242E
+!define MUI_INSTFILESPAGE_COLORS "20242E FFFFFF"
+!define MUI_ABORTWARNING
+SetFont "Segoe UI" 10
+XPStyle on
+ManifestDPIAware true
+BrandingText "{PUBLISHER} | {version}"
 VIProductVersion "{version}"
 VIAddVersionKey /LANG=1033 "ProductName" "{PRODUCT} Setup"
 VIAddVersionKey /LANG=1033 "CompanyName" "{PUBLISHER}"
@@ -304,12 +322,17 @@ VIAddVersionKey /LANG=1033 "FileDescription" "{PRODUCT} Setup"
 VIAddVersionKey /LANG=1033 "FileVersion" "{version}"
 VIAddVersionKey /LANG=1033 "ProductVersion" "{version}"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "XCP-ng contributors"
-LicenseData "{nsis_string(ROOT / 'LICENSE')}"
-Page license
-Page directory SelectInstallDirectory
-Page instfiles
-DirText "Close XCP-ng Center Shell before continuing. Setup installs the application for all users. Saved connections and settings are kept."
-ShowInstDetails show
+!define MUI_PAGE_HEADER_TEXT "License information"
+!define MUI_PAGE_HEADER_SUBTEXT "Free software for managing XCP-ng environments."
+!insertmacro MUI_PAGE_LICENSE "{nsis_string(ROOT / 'LICENSE')}"
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SelectInstallDirectory
+!define MUI_DIRECTORYPAGE_TEXT_TOP "Close the application before continuing. Setup installs for all users. Saved connections and settings are kept."
+!insertmacro MUI_PAGE_DIRECTORY
+!define MUI_INSTFILESPAGE_FINISHHEADER_TEXT "Setup complete"
+!define MUI_INSTFILESPAGE_FINISHHEADER_SUBTEXT "Open {PRODUCT} from the Start menu."
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+ShowInstDetails nevershow
 AutoCloseWindow false
 
 Function .onInit
@@ -347,7 +370,7 @@ stage:
   ClearErrors
   File /oname=installer.msi "{nsis_string(Path(msi).resolve())}"
   IfErrors failed
-  DetailPrint "Installing {PRODUCT} with Windows Installer..."
+  DetailPrint "Installing {PRODUCT}..."
   ClearErrors
   ExecWait '"$SYSDIR\\msiexec.exe" /i "$OUTDIR\\installer.msi" /qn /norestart INSTALLFOLDER="$INSTDIR"' $0
   IfErrors failed
@@ -369,7 +392,6 @@ cleanup_temporary:
 cleanup_directory:
   SetOutPath "$EXEDIR"
   RMDir "$CacheDirectory"
-report_failure:
   MessageBox MB_ICONSTOP "Windows Installer could not complete setup (exit $0). Check the Windows Installer event log for details." /SD IDOK
   SetErrorLevel 1
   Abort
@@ -397,7 +419,12 @@ def build_exe(msi, version, output_directory, compiler=None):
     with tempfile.TemporaryDirectory(prefix="xcpng-exe-build-") as scratch:
         script = Path(scratch) / "setup.nsi"
         script.write_text(create_exe_source(msi, version, destination), encoding="utf-8")
-        run([compiler or os.environ.get("NSIS_COMPILER", "makensis"), "-V3", script])
+        executable = compiler or os.environ.get("NSIS_COMPILER", "makensis")
+        expanded = subprocess.run([executable, "-PPO", str(script)], check=True, capture_output=True,
+                                  text=True, encoding="utf-8", errors="replace").stdout
+        if re.search(r"(?m)^\s*[A-Za-z][A-Za-z0-9_.-]*::[A-Za-z]", expanded):
+            raise RuntimeError("Setup must not extract or execute unsigned runtime plug-in DLLs.")
+        run([executable, "-V3", script])
     if not destination.is_file():
         raise RuntimeError("The EXE compiler did not create its output.")
     return destination
@@ -528,7 +555,7 @@ def build_fixtures(directory):
                 old_file.write_text("must disappear during upgrade", encoding="utf-8")
             else:
                 old_file.unlink()
-            build_msi(payload, version, directory, fixture=True)
+            build_msi(payload, version, directory, fixture=True, legacy_fixture=contents == "old")
 
 
 def build_native(args):

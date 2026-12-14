@@ -10,7 +10,7 @@
         x:Class="XcpNgCenter.Shell.Views.MainWindow"
         x:Name="RootWindow"
         x:DataType="vm:MainViewModel"
-        Title="XCP-NG Center (Unofficial Client)"
+        Title="{x:Static svc:ShellBranding.DisplayName}"
         Width="1280" Height="800"
         MinWidth="960" MinHeight="640"
         TransparencyLevelHint="None"

@@ -1,8 +1,63 @@
 # Astra / Astro handoff
 
-Last updated: 2026-12-14 (local date). Desktop installers and signing follow-up.
+Last updated: 2026-12-14 (local date). Desktop identity, icons and installer appearance.
 
 ## Start here
+
+### Icon and window-identity review follow-up (2026-12-14)
+
+The splash title is distinct from the main title again. Windows smoke
+requires the actual main window after splash dismissal and permits other
+visible process windows. Classification regressions cover splash-only,
+overlapping splash/main, auxiliary windows and a missing main window.
+
+Windows ExtractIconEx successfully loaded both sizes from ICO bytes cached
+under an `.exe` name. MSI authoring now uses that compact ICO stream with
+the required `.exe` icon identifier. Acceptance checks the real shortcut's
+extension, parsed index, existing source and native extraction, without
+requiring a duplicate apphost or its file hash.
+
+Settings, splash, startup diagnostics and update surfaces use the shared
+branding constants. The separate update-progress application also assigns
+its window icon explicitly. The original profile paths, accurate path hints
+and HTTP user agent intentionally keep their established technical names.
+
+Validation after reviewing `66c68efd` passed 1,262 shell tests and 160
+shared tests on each target. Packaging checks passed 18 tests on Windows;
+the additional POSIX permission case remains assigned to Linux CI. The
+native Windows desktop smoke passes normal and safe-mode startup, splash
+handoff, both window icons and clean exit. Native MSI shortcut extraction
+and renamed-installer upgrade acceptance still require CI evidence.
+
+### Desktop identity and installer appearance (2026-12-14)
+
+The displayed product name is now `XCP-NG Center - Unofficial` in the app,
+Windows setup/registration/shortcuts, Linux desktop entry and release title.
+Executable/package IDs, upgrade GUIDs, registry and profile paths retain their
+existing identity. The old-name upgrade fixture checks directory retention
+and replacement of the old Start menu entry with the new name.
+
+The advertised shortcut previously used raw ICO data with an extensionless
+icon identifier. Its icon now uses the compact ICO under an `.exe`
+identifier and index 0. Native installer acceptance checks the actual link's
+icon path/index and asks Windows to extract both icon sizes.
+The common Avalonia Window style now assigns the app icon explicitly. A local
+real desktop launch returned both small and large icons through WM_GETICON;
+packaged Windows smoke checks enforce that result in normal and safe modes.
+
+The NSIS wizard uses Modern UI 2's native license, directory and progress
+pages with Segoe UI, branded headers and completion text. It still extracts
+no runtime plug-in DLLs; compilation checks the fully expanded macro output.
+The six cache handling cases passed with this UI, and its license page was
+visually inspected on an isolated Windows desktop without installing anything.
+Local validation passed all 1,262 shell tests and 160 shared tests per target.
+Packaging checks passed 18 tests locally, with one POSIX permission case
+reserved for Linux CI. Modern UI compilation and all six cache cases passed.
+New native shortcut-icon and renamed-installer upgrade checks await CI.
+
+The earlier installer work in PR #75 merged as `245dc350` and was published
+as `v2026.12.14.285`. Its signed Windows and Ubuntu/Fedora lifecycle tests all
+passed. The previous entries below record the intermediate review state.
 
 ### Setup failure cleanup and first native run (2026-12-14)
 

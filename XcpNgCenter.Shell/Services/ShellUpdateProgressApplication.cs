@@ -19,12 +19,13 @@ internal sealed class ShellUpdateProgressApplication : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var message = new TextBlock { Text = "Preparing to restart XCP-ng Center…", TextWrapping = TextWrapping.Wrap };
+            var message = new TextBlock { Text = $"Preparing to restart {ShellBranding.ShortName}…", TextWrapping = TextWrapping.Wrap };
             var progress = new ProgressBar { IsIndeterminate = true, Height = 6 };
             var close = new Button { Content = "Close", IsVisible = false, HorizontalAlignment = HorizontalAlignment.Right };
             var window = new Window
             {
-                Title = "XCP-ng Center — updating", Width = 540, Height = 240,
+                Title = ShellBranding.DisplayName + " - Updating", Width = 540, Height = 240,
+                Icon = new WindowIcon(Avalonia.Platform.AssetLoader.Open(new Uri("avares://XcpNgCenter.Shell/Assets/Images/AppIcon.ico"))),
                 CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterScreen,
                 Content = new StackPanel { Margin = new Thickness(24), Spacing = 20, Children = { message, progress, close } }
             };
@@ -47,7 +48,7 @@ internal sealed class ShellUpdateProgressApplication : Application
                 if (code == 0) desktop.Shutdown(0);
                 else
                 {
-                    window.Title = "XCP-ng Center — update needs attention";
+                    window.Title = ShellBranding.DisplayName + " - Update needs attention";
                     progress.IsVisible = false;
                     close.IsVisible = true;
                 }

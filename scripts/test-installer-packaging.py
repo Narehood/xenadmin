@@ -2,6 +2,7 @@
 """Regression checks for package identities, version ordering, and payload ownership."""
 
 import io
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,10 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 import package_shell as packaging
+
+verifier_spec = importlib.util.spec_from_file_location("shell_package_verifier", Path(__file__).with_name("verify-shell-package.py"))
+verifier = importlib.util.module_from_spec(verifier_spec)
+verifier_spec.loader.exec_module(verifier)
 
 
 NS = {"w": packaging.WIX_NAMESPACE}
@@ -85,10 +90,26 @@ class InstallerPackagingTests(unittest.TestCase):
         tree, _ = self.source()
         shortcut = tree.find(".//w:Shortcut", NS)
         self.assertEqual("ApplicationMenuFolder", shortcut.attrib["Directory"])
+        self.assertEqual("ApplicationIcon.exe", shortcut.attrib["Icon"])
+        self.assertEqual("0", shortcut.attrib["IconIndex"])
+        icon = tree.find(".//w:Icon", NS)
+        self.assertEqual("ApplicationIcon.exe", icon.attrib["Id"])
+        self.assertEqual(packaging.ROOT / "XcpNgCenter.Shell/Assets/Images/AppIcon.ico", Path(icon.attrib["SourceFile"]))
         cached_source = tree.find(".//w:RemoveFolder[@Id='RemoveCachedInstaller']", NS)
         self.assertEqual("uninstall", cached_source.attrib["On"])
         self.assertIsNone(tree.find(".//w:Directory[@Id='AppDataFolder']", NS))
         self.assertIsNone(tree.find(".//w:Directory[@Id='LocalAppDataFolder']", NS))
+
+    def test_renamed_fixture_keeps_upgrade_and_install_directory_identity(self):
+        source, _ = packaging.create_msi_source(self.payload, "2026.1.1.0", self.root / "legacy", True, True)
+        old = ET.parse(source)
+        new, _ = self.source("2026.1.2.0", fixture=True)
+        previous = old.find("w:Product", NS)
+        updated = new.find("w:Product", NS)
+        self.assertNotEqual(previous.attrib["Name"], updated.attrib["Name"])
+        self.assertIn("XCP-NG Center - Unofficial", updated.attrib["Name"])
+        self.assertEqual(previous.attrib["UpgradeCode"], updated.attrib["UpgradeCode"])
+        self.assertEqual(old.find(".//w:RegistrySearch", NS).attrib, new.find(".//w:RegistrySearch", NS).attrib)
 
     def test_payload_metadata_requires_matching_platform_and_canonical_version(self):
         path = self.payload / "package-version.json"
@@ -156,6 +177,22 @@ class InstallerPackagingTests(unittest.TestCase):
         self.assertEqual('a$$b$\\"c', packaging.nsis_string('a$b"c'))
         with self.assertRaises(ValueError):
             packaging.nsis_string("file\nExec bad")
+
+    def test_windows_smoke_requires_splash_handoff_and_allows_auxiliary_windows(self):
+        main = "XCP-NG Center - Unofficial"
+        splash = main + " - Starting"
+        self.assertIsNone(verifier.main_window_after_splash({10: splash}))
+        self.assertIsNone(verifier.main_window_after_splash({10: main, 11: splash}))
+        self.assertEqual(10, verifier.main_window_after_splash({10: main, 11: "Auxiliary window", 12: ""}))
+        self.assertIsNone(verifier.main_window_after_splash({11: "Auxiliary window"}))
+
+    def test_installer_rejects_plugin_calls_after_expanding_ui_macros(self):
+        msi = self.root / "payload.msi"
+        msi.write_bytes(b"MSI fixture")
+        with patch.object(packaging.subprocess, "run") as compiler:
+            compiler.return_value.stdout = "Unicode true\n  nsDialogs::Create 1018\n"
+            with self.assertRaisesRegex(RuntimeError, "unsigned runtime"):
+                packaging.build_exe(msi, "2026.12.14.1", self.root / "output", "compiler.exe")
 
     def test_managed_markers_are_not_accepted_as_portable_payloads(self):
         (self.payload / packaging.MARKER).write_text(packaging.marker("2026.12.14.1", "msi"), encoding="utf-8")

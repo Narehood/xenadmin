@@ -7,8 +7,8 @@ public sealed partial class ShellUpdateInstaller
 {
     private const string ApplyReadyFile = "apply-ready";
     private const string LegacyUpdateMessage = "This older build cannot install the new updater automatically. "
-        + "Your installation has not been changed. Close XCP-ng Center, download a release for your selected update channel from "
-        + "https://github.com/Narehood/xenadmin/releases and extract it into a new folder, then open XcpNgCenter.Shell. "
+        + "Your installation has not been changed. Close " + ShellBranding.DisplayName + ", download a release for your selected update channel from "
+        + "https://github.com/Narehood/xenadmin/releases and extract it into a new folder, then open " + ShellBranding.DisplayName + ". "
         + "Your saved settings will be retained.";
 
     private static string GetBrokerStartedPath(string cacheRoot, string launchRoot) =>
@@ -81,10 +81,10 @@ public sealed partial class ShellUpdateInstaller
         var elapsed = Stopwatch.StartNew();
         while (elapsed.Elapsed < timeout)
         {
-            if (hasExited()) throw new InvalidOperationException("The update restart helper exited before it was ready. XCP-ng Center will stay open.");
+            if (hasExited()) throw new InvalidOperationException($"The update restart helper exited before it was ready. {ShellBranding.ShortName} will stay open.");
             if (File.Exists(marker)) return;
             await Task.Delay(50).ConfigureAwait(false);
         }
-        throw new TimeoutException("The update helper did not become ready. XCP-ng Center will stay open; retry the installation.");
+        throw new TimeoutException($"The update helper did not become ready. {ShellBranding.ShortName} will stay open; retry the installation.");
     }
 }

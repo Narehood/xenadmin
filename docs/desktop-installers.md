@@ -1,5 +1,9 @@
 # Desktop installers
 
+The desktop app is displayed as **XCP-NG Center - Unofficial**. Existing
+installer, package, executable and profile identifiers retain their original
+names so upgrades keep their registered directory and saved settings.
+
 Releases provide x64 installers alongside the portable ZIP and tarball. All
 formats bundle the .NET runtime. Close the application before changing its
 installation. Saved connections, settings, certificate pins and credentials
@@ -23,7 +27,7 @@ detect changed bytes; obtain them from the trusted release page.
 
 Run the EXE for the license and installation-directory pages. It installs
 the MSI and creates an all-users Start menu shortcut. The default location
-is `%ProgramFiles%\XCP-ng Center Shell`. Upgrades through the EXE retain the
+is `%ProgramFiles%\XCP-NG Center - Unofficial`. Upgrades through the EXE retain the
 registered installation directory. Uninstall first to relocate a copy.
 
 The EXE and MSI install the same Windows Installer product. Choose either
@@ -39,8 +43,8 @@ MSI exit code 0 means success; 3010 means success with a restart required.
 
 ```bat
 msiexec /i "XcpNgCenter.Shell-win-x64-<version>.msi" /qn /norestart /L*v install.log
-msiexec /i "XcpNgCenter.Shell-win-x64-<version>.msi" /qn /norestart INSTALLFOLDER="C:\Apps\XCP-ng Center Shell"
-XcpNgCenter.Shell-Setup-win-x64-<version>.exe /S /D=C:\Apps\XCP-ng Center Shell
+msiexec /i "XcpNgCenter.Shell-win-x64-<version>.msi" /qn /norestart INSTALLFOLDER="C:\Apps\XCP-NG Center - Unofficial"
+XcpNgCenter.Shell-Setup-win-x64-<version>.exe /S /D=C:\Apps\XCP-NG Center - Unofficial
 ```
 
 NSIS requires `/D=` to be the final argument, without quotes around its path.
@@ -112,8 +116,11 @@ sets the specific cached-MSI removal row in the native MSI database before
 signing, checking the exact row before and after the change. Windows Installer
 performs installation, rollback and removal without custom executable actions.
 
-The EXE uses **NSIS 3.13** with its zlib stub and built-in wizard pages.
-No runtime plug-in DLLs are extracted. NSIS is free for commercial use under
+The EXE uses **NSIS 3.13** with its zlib stub and Modern UI 2's native
+license, directory and progress pages. Segoe UI, branded headers and completion
+text replace the classic wizard styling. No runtime plug-in DLLs are extracted;
+the build checks the fully expanded UI script to enforce that.
+NSIS is free for commercial use under
 its [zlib/libpng license](https://nsis.sourceforge.io/License), copyright
 1999–2026 Contributors. `Get-NsisCompiler.ps1` checks the official download
 against a pinned SHA-256 before running it. `dpkg-deb` and `rpmbuild` create

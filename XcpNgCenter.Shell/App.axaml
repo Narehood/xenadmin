@@ -65,6 +65,7 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentForeground}" />
     </Style>
     <Style Selector="Window">
+      <Setter Property="Icon" Value="avares://XcpNgCenter.Shell/Assets/Images/AppIcon.ico" />
       <Setter Property="FontFamily" Value="{StaticResource Font.Outfit}" />
       <Setter Property="Background" Value="{DynamicResource Brush.BgDeep}" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />

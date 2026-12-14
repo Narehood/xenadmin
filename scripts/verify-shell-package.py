@@ -86,6 +86,12 @@ def check_helpers(executable, environment, evidence):
     return results
 
 
+def main_window_after_splash(windows):
+    if "XCP-NG Center - Unofficial - Starting" in windows.values():
+        return None
+    return next((window for window, title in windows.items() if title == "XCP-NG Center - Unofficial"), None)
+
+
 def check_windows_desktop(executable, environment, profile, evidence, safe_mode=False):
     import ctypes
     from ctypes import wintypes
@@ -97,6 +103,9 @@ def check_windows_desktop(executable, environment, profile, evidence, safe_mode=
     user.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
     user.IsWindowVisible.argtypes = [wintypes.HWND]
     user.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+                                       wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t)]
+    user.SendMessageTimeoutW.restype = wintypes.LPARAM
 
     # The shell creates its own fresh subdirectory under TEMP. APPDATA alone
     # cannot isolate Windows known folders. Do not touch a developer's servers.
@@ -116,7 +125,7 @@ def check_windows_desktop(executable, environment, profile, evidence, safe_mode=
             if owner.value == process.pid and user.IsWindowVisible(hwnd):
                 title = ctypes.create_unicode_buffer(256)
                 user.GetWindowTextW(hwnd, title, len(title))
-                windows[title.value] = hwnd
+                windows[hwnd] = title.value
             return True
 
         try:
@@ -127,19 +136,23 @@ def check_windows_desktop(executable, environment, profile, evidence, safe_mode=
                 require(not list(profile.rglob("startup-crash.log")), "Desktop wrote startup-crash.log.")
                 windows.clear()
                 require(user.EnumWindows(inspect, 0), "Could not enumerate desktop windows.")
-                main = windows.get("XCP-NG Center (Unofficial Client)")
+                main = main_window_after_splash(windows)
                 traces = list(profile.rglob("startup-trace.log"))
-                if main and "XCP-ng Center" not in windows and len(traces) == 1 and (
+                if main and len(traces) == 1 and (
                         "post-window-startup" in traces[0].read_text(encoding="utf-8")):
                     visible_since = visible_since or time.monotonic()
                     if time.monotonic() - visible_since >= 3:
                         trace = traces[0].read_text(encoding="utf-8")
                         require((" safe-mode" in trace) == safe_mode, "Unexpected safe-mode state.")
+                        for kind in (0, 1):  # WM_GETICON: small title-bar icon and large taskbar icon.
+                            icon = ctypes.c_size_t()
+                            require(user.SendMessageTimeoutW(main, 0x007F, kind, 0, 2, 2000, ctypes.byref(icon))
+                                    and icon.value, "The main window has no explicit small/large application icon.")
                         # WM_CLOSE also proves that the UI thread is processing input.
                         require(user.PostMessageW(main, 0x0010, 0, 0), "Unable to close the main window.")
                         require(process.wait(timeout=15) == 0, "Desktop did not exit cleanly.")
                         return {"main_window_visible": True, "post_window_startup": True,
-                                "survived_seconds": 3, "clean_exit": True}
+                                "survived_seconds": 3, "clean_exit": True, "application_icons": True}
                 else:
                     visible_since = None
                 time.sleep(0.2)
@@ -182,7 +195,7 @@ def check_linux_desktop(executable, environment, profile, evidence):
                             title = subprocess.run(["xdotool", "getwindowname", candidate], capture_output=True, text=True, timeout=5)
                             owner = subprocess.run(["xdotool", "getwindowpid", candidate], capture_output=True, text=True, timeout=5)
                             inspected.append({"window": candidate, "title": title.stdout.strip(), "pid": owner.stdout.strip()})
-                            if title.returncode == 0 and title.stdout.strip() == "XCP-NG Center (Unofficial Client)" and owner.stdout.strip() == str(process.pid):
+                            if title.returncode == 0 and title.stdout.strip() == "XCP-NG Center - Unofficial" and owner.stdout.strip() == str(process.pid):
                                 window = candidate
                                 break
                     (evidence / "desktop-candidates.json").write_text(json.dumps(inspected, indent=2), encoding="utf-8")

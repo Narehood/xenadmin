@@ -1,4 +1,4 @@
-XCP-ng Center Shell
+XCP-NG Center - Unofficial
 
 This copy is managed by its Windows, Debian, or RPM installer.
 Open the application from the Start menu or the Linux application menu.
