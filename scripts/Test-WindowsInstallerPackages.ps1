@@ -119,6 +119,8 @@ try {
     }
     python scripts/verify-shell-package.py --installed-directory $install --expected-version $version --rid win-x64 --evidence-directory (Join-Path $evidence 'desktop') --desktop
     if ($LASTEXITCODE -ne 0) { throw 'Installed Windows desktop smoke failed.' }
+    python scripts/test_windows_version_console.py --executable $app --expected-version $version --report (Join-Path $evidence 'version-console.json')
+    if ($LASTEXITCODE -ne 0) { throw 'Installed Windows interactive version output failed.' }
     $expectedHash = (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash
     Remove-Item -LiteralPath $app
     Invoke-InstallerOperation @('/fa', $productCode) 'production-repair'

@@ -4,6 +4,25 @@ Last updated: 2026-12-14 (local date). Desktop installers and signing follow-up.
 
 ## Start here
 
+### Installer review follow-up (2026-12-14)
+
+Review of `7c089f9d` confirmed that a real Windows console received empty
+`--version` output despite exit code 0. The command now attaches to its
+parent console when stdout is absent, while retaining valid redirected
+handles. A native hidden-console probe failed before the fix and printed
+the exact four-part version afterward. Redirected capture still passed.
+The probe also runs against the MSI-installed executable in CI.
+
+The MSI builder checks exactly one cache-removal row, including its owning
+component, directory, filename and uninstall-only mode, before and after
+the database update. Packaging regressions reject absent, duplicate and
+incorrect rows. Linux staging retains executable status from the payload
+and makes executables runnable by all installed users. A Linux-only helper
+regression covers a previously unknown executable with publish mode 0744.
+The Release shell suite passed all 1,262 tests after these changes. The
+packaging suite passed 15 tests locally, with its POSIX permission test
+deferred to native Linux CI.
+
 ### Native desktop installers (2026-12-14)
 
 The installer workflow adds an NSIS EXE wrapping an msitools/wixl MSI,

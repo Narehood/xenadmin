@@ -3,10 +3,12 @@
 
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import tarfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -105,6 +107,38 @@ class InstallerPackagingTests(unittest.TestCase):
         self.assertEqual("NOT NEWERVERSIONDETECTED", tree.find(".//w:Condition", NS).text)
         detect = tree.find(".//w:UpgradeVersion[@Property='NEWERVERSIONDETECTED']", NS)
         self.assertEqual("yes", detect.attrib["OnlyDetect"])
+
+    def test_msi_cache_rule_must_exist_once_before_and_after_patching(self):
+        header = "FileKey\tComponent_\tFileName\tDirProperty\tInstallMode\ns72\ts72\tL255\ts72\ti2\nRemoveFile\tFileKey\n"
+        original = "RemoveCachedInstaller\tInstallerSourceCleanup\t\tVersionCacheFolder\t2\n"
+        patched = original.replace("\t\tVersionCacheFolder", "\tinstaller.msi\tVersionCacheFolder")
+        cases = [(original, "", True), (patched, "installer.msi", True),
+                 ("", "", False), (patched + patched, "installer.msi", False),
+                 (original, "installer.msi", False),
+                 (patched.replace("VersionCacheFolder", "INSTALLFOLDER"), "installer.msi", False),
+                 (patched.replace("\t2\n", "\t1\n"), "installer.msi", False)]
+        for rows, expected, valid in cases:
+            with self.subTest(rows=rows, expected=expected), patch.object(packaging.subprocess, "run") as command:
+                command.return_value.stdout = header + rows
+                if valid:
+                    packaging.verify_cached_installer_removal("fixture.msi", expected)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        packaging.verify_cached_installer_removal("fixture.msi", expected)
+
+    @unittest.skipIf(os.name == "nt", "POSIX executable bits require a native Linux filesystem.")
+    def test_linux_staging_preserves_new_helper_execute_bits(self):
+        helper = self.payload / "new-native-helper"
+        helper.write_bytes(b"helper")
+        helper.chmod(0o744)
+        data = self.payload / "plain-data"
+        data.write_bytes(b"data")
+        data.chmod(0o664)
+        stage = self.root / "helper-stage"
+        packaging.stage_linux(self.payload, stage, "2026.12.14.1", "deb")
+        app = stage / packaging.INSTALL_ROOT.lstrip("/")
+        self.assertEqual(0o755, (app / helper.name).stat().st_mode & 0o777)
+        self.assertEqual(0o644, (app / data.name).stat().st_mode & 0o777)
 
     def test_exe_wraps_msi_and_preserves_windows_installer_exit_codes(self):
         msi = self.root / "example.msi"

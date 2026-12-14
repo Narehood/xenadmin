@@ -2,8 +2,10 @@
 """Build native installers from the existing self-contained portable packages."""
 
 import argparse
+import csv
 import datetime as dt
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -240,6 +242,18 @@ def create_msi_source(payload, version, output, fixture=False):
     return path, product_code
 
 
+def verify_cached_installer_removal(msi, expected_filename):
+    export = subprocess.run(["msiinfo", "export", str(msi), "RemoveFile"], check=True,
+                            capture_output=True, text=True, encoding="utf-8").stdout
+    rows = list(csv.reader(io.StringIO(export), delimiter="\t"))
+    if len(rows) < 3 or rows[0] != ["FileKey", "Component_", "FileName", "DirProperty", "InstallMode"]:
+        raise RuntimeError("The MSI RemoveFile table has an unexpected schema.")
+    rules = [row for row in rows[3:] if row and row[0] == "RemoveCachedInstaller"]
+    expected = ["RemoveCachedInstaller", "InstallerSourceCleanup", expected_filename, "VersionCacheFolder", "2"]
+    if rules != [expected]:
+        raise RuntimeError("The MSI must contain exactly one correct cached-installer removal rule.")
+
+
 def build_msi(payload, version, output_directory, fixture=False):
     output_directory = Path(output_directory).resolve()
     output_directory.mkdir(parents=True, exist_ok=True)
@@ -248,8 +262,10 @@ def build_msi(payload, version, output_directory, fixture=False):
     with tempfile.TemporaryDirectory(prefix="xcpng-msi-build-") as scratch:
         source, code = create_msi_source(payload, version, scratch, fixture)
         run(["wixl", "--arch", "x64", "--output", destination, source])
+        verify_cached_installer_removal(destination, "")
         run(["msibuild", destination, "-q",
              "UPDATE `RemoveFile` SET `FileName` = 'installer.msi' WHERE `FileKey` = 'RemoveCachedInstaller'"])
+        verify_cached_installer_removal(destination, "installer.msi")
     if not destination.is_file():
         raise RuntimeError("The MSI compiler did not create its output.")
     return destination, code
@@ -348,7 +364,8 @@ def stage_linux(payload, stage, version, kind):
     shutil.copytree(payload, app)
     for path in app.rglob("*"):
         if path.is_file():
-            path.chmod(0o755 if path.name in ("XcpNgCenter.Shell", "createdump") else 0o644)
+            # Install for every user, including helpers whose publish mode is 0744.
+            path.chmod(0o755 if path.stat().st_mode & 0o111 else 0o644)
         elif path.is_dir():
             path.chmod(0o755)
     (app / MARKER).write_text(marker(version, kind), encoding="utf-8")

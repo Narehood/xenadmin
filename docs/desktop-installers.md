@@ -54,6 +54,8 @@ integer division. For example, `2026.12.14.1` becomes `38.116.1` in Windows
 Installer and Apps. This preserves date ordering and all supported revisions
 within Microsoft's three-field MSI version limits. The application, setup
 EXE, download names and installation marker retain the full release version.
+The application's `--version` option prints to the invoking console or an
+existing redirected output handle without starting the desktop.
 
 When release signing is enabled, the workflow signs the application files,
 then the MSI, then builds and signs the EXE containing that signed MSI. Windows
@@ -105,8 +107,8 @@ MSIs are generated with GNOME **msitools/wixl** and **msibuild** on Ubuntu.
 The source format uses WiX 3 XML, but no WiX Toolset binaries are downloaded
 or used. Ubuntu's wixl 0.103 lacks a RemoveFile authoring element; msibuild
 sets the specific cached-MSI removal row in the native MSI database before
-signing. Windows Installer performs installation, rollback and removal
-without custom executable actions.
+signing, checking the exact row before and after the change. Windows Installer
+performs installation, rollback and removal without custom executable actions.
 
 The EXE uses **NSIS 3.13** with its zlib stub and built-in wizard pages.
 No runtime plug-in DLLs are extracted. NSIS is free for commercial use under
@@ -125,6 +127,11 @@ the production application. Linux acceptance checks install, upgrade,
 obsolete-file removal, PATH launch, desktop startup, reinstall and removal.
 Both platforms check preservation of a unique probe in the actual per-user
 settings directory. Smoke launches use isolated profiles and synthetic data.
+An additional Windows check launches the application from a hidden, isolated
+console and reads that console's screen buffer, so redirected stdout cannot
+mask missing interactive version output. Linux package staging retains
+executable status from the payload and grants execution to all installed
+users; a helper with an unfamiliar name receives the same treatment.
 
 The release workflow repeats native acceptance after Windows signing and
 publishes only when all platform and installer jobs pass. Acceptance reports

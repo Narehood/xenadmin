@@ -17,7 +17,7 @@ internal static class Program
     {
         if (args is ["--version"])
         {
-            Console.WriteLine(ShellVersionInfo.Current.ToString(4));
+            ShellConsole.WriteLine(ShellVersionInfo.Current.ToString(4));
             return;
         }
 
