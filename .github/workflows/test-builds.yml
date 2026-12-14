@@ -191,3 +191,34 @@ jobs:
             !artifacts/platform-acceptance-linux/*.tar.gz
             artifacts/acceptance-fixtures
           if-no-files-found: ignore
+
+  native-installer-packages:
+    needs: [build-and-test, linux-build-and-test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.packages.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: packages
+        uses: ./.github/actions/build-native-installers
+        with:
+          windows-artifact: drop-shell-win-x64
+          linux-artifact: drop-shell-linux-x64
+
+  windows-installer-acceptance:
+    needs: native-installer-packages
+    runs-on: windows-latest
+    timeout-minutes: 30
+    # Fork and branch tests never receive an Azure OIDC token or sign packages.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/finish-windows-installers
+        with:
+          version: ${{ needs.native-installer-packages.outputs.version }}

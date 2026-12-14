@@ -1,0 +1,105 @@
+name: Finish Windows installers
+description: Sign the MSI, wrap it in a signed setup EXE, and exercise Windows Installer.
+inputs:
+  version:
+    required: true
+    description: Application release version.
+  sign:
+    required: false
+    default: 'false'
+    description: Use the caller's Azure signing identity for the installers.
+  artifact-prefix:
+    required: false
+    default: drop
+    description: Prefix for tested Windows installer artifacts.
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: installer-input-win-x64
+        path: dist/installers
+    - uses: actions/download-artifact@v8
+      with:
+        name: installer-lifecycle-fixtures
+        path: artifacts/installer-fixtures
+    - name: Select MSI package
+      id: package
+      shell: pwsh
+      run: |
+        $msis = @(Get-ChildItem -LiteralPath dist/installers -Filter '*.msi' -File)
+        if ($msis.Count -ne 1) { throw 'Expected one MSI package.' }
+        "msi=$($msis[0].FullName)" >> $env:GITHUB_OUTPUT
+    - name: Authenticate to Microsoft Artifact Signing
+      if: inputs.sign == 'true'
+      uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+      with:
+        client-id: ${{ env.AZURE_CLIENT_ID }}
+        tenant-id: ${{ env.AZURE_TENANT_ID }}
+        subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+    - name: Sign MSI before embedding it in the EXE
+      if: inputs.sign == 'true'
+      uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+      with:
+        endpoint: ${{ env.WINDOWS_SIGNING_ENDPOINT }}
+        signing-account-name: ${{ env.WINDOWS_SIGNING_ACCOUNT }}
+        certificate-profile-name: ${{ env.WINDOWS_SIGNING_PROFILE }}
+        files: ${{ steps.package.outputs.msi }}
+        file-digest: SHA256
+        timestamp-rfc3161: http://timestamp.acs.microsoft.com
+        timestamp-digest: SHA256
+    - name: Build setup EXE with the exact MSI payload
+      id: setup
+      shell: pwsh
+      env:
+        RELEASE_VERSION: ${{ inputs.version }}
+        MSI_PATH: ${{ steps.package.outputs.msi }}
+      run: |
+        $compiler = ./scripts/Get-NsisCompiler.ps1
+        python scripts/test_windows_setup_cache.py --nsis-compiler $compiler --evidence-directory artifacts/installer-acceptance-windows-cache
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        python scripts/package_shell.py windows-exe --msi $env:MSI_PATH --version $env:RELEASE_VERSION --output-directory dist/installers --nsis-compiler $compiler
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $setups = @(Get-ChildItem -LiteralPath dist/installers -Filter '*.exe' -File)
+        if ($setups.Count -ne 1) { throw 'Expected one setup EXE.' }
+        "exe=$($setups[0].FullName)" >> $env:GITHUB_OUTPUT
+    - name: Sign setup EXE
+      if: inputs.sign == 'true'
+      uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+      with:
+        endpoint: ${{ env.WINDOWS_SIGNING_ENDPOINT }}
+        signing-account-name: ${{ env.WINDOWS_SIGNING_ACCOUNT }}
+        certificate-profile-name: ${{ env.WINDOWS_SIGNING_PROFILE }}
+        files: ${{ steps.setup.outputs.exe }}
+        file-digest: SHA256
+        timestamp-rfc3161: http://timestamp.acs.microsoft.com
+        timestamp-digest: SHA256
+    - name: Exercise installation, upgrades, repair and uninstall
+      shell: pwsh
+      env:
+        REQUIRE_SIGNED: ${{ inputs.sign }}
+      run: |
+        ./scripts/Test-WindowsInstallerPackages.ps1 -PackageDirectory dist/installers -FixturesDirectory artifacts/installer-fixtures -EvidenceDirectory artifacts/installer-acceptance-windows -RequireSigned:($env:REQUIRE_SIGNED -eq 'true')
+    - name: Write installer checksums
+      shell: pwsh
+      run: |
+        foreach ($file in Get-ChildItem -LiteralPath dist/installers -File | Where-Object { $_.Extension -in '.msi', '.exe' }) {
+          $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText($file.FullName + '.sha256', "$hash  $($file.Name)`n", [Text.UTF8Encoding]::new($false))
+        }
+    - uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact-prefix }}-installers-win-x64
+        path: |
+          dist/installers/*.msi
+          dist/installers/*.exe
+          dist/installers/*.sha256
+        if-no-files-found: error
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: installer-acceptance-windows
+        path: |
+          artifacts/installer-acceptance-windows
+          artifacts/installer-acceptance-windows-cache
+        if-no-files-found: ignore

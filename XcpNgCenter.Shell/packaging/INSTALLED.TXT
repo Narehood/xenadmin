@@ -1,0 +1,18 @@
+XCP-ng Center Shell
+
+This copy is managed by its Windows, Debian, or RPM installer.
+Open the application from the Start menu or the Linux application menu.
+The complete .NET runtime is included.
+
+Close the application before upgrading. Use the matching installer for
+upgrades and repairs. The in-app update notice links to the release page.
+Windows installers support silent deployment. Debian and RPM packages can
+be installed through apt or dnf. Do not extract a portable update over an
+installer-managed copy.
+
+Saved connections, passwords, and preferences are stored in your user
+profile. Upgrades, repairs, and uninstalling the application retain them.
+
+Portable ZIP and tar.gz downloads remain available separately.
+Source, releases, and support
+https://github.com/Narehood/xenadmin

@@ -1,8 +1,76 @@
 # Astra / Astro handoff
 
-Last updated: 2026-12-11 (local date). Initial review, remediation, and modernization follow-up.
+Last updated: 2026-12-14 (local date). Desktop installers and signing follow-up.
 
 ## Start here
+
+### Setup failure cleanup and first native run (2026-12-14)
+
+Setup now backs up a pre-existing cached MSI before extracting its own
+source, restores the original bytes on failure, and removes newly staged
+files and an empty version directory. Successful setup removes its
+temporary backup. Six real NSIS runtime checks execute this generated
+logic without elevation in an isolated directory, substituting controlled
+MSI results. They cover failure with new and existing caches, retention of
+unowned files, success and the reboot-required exit code. Native MSI
+lifecycle acceptance remains separate.
+
+The payload-ownership rejection regression now supplies every required
+payload file, checks the ownership-specific message, and successfully
+applies the same payload after the marker is removed. Missing-file
+validation can no longer hide loss of the ownership guard.
+
+The first run of `7c089f9d` built MSI/DEB/RPM and passed all Ubuntu package
+lifecycle checks, including visible desktop startup. Fedora failed before
+its lifecycle checks because `xorg-x11-utils` is unavailable in Fedora 44.
+Its dependency list now requests `xprop` directly. The build and Debian
+lifecycle steps took about 45 seconds each; the 30-minute cap remains.
+RPM and Windows installer acceptance still need a successful CI run.
+
+### Installer review follow-up (2026-12-14)
+
+Review of `7c089f9d` confirmed that a real Windows console received empty
+`--version` output despite exit code 0. The command now attaches to its
+parent console when stdout is absent, while retaining valid redirected
+handles. A native hidden-console probe failed before the fix and printed
+the exact four-part version afterward. Redirected capture still passed.
+The probe also runs against the MSI-installed executable in CI.
+
+The MSI builder checks exactly one cache-removal row, including its owning
+component, directory, filename and uninstall-only mode, before and after
+the database update. Packaging regressions reject absent, duplicate and
+incorrect rows. Linux staging retains executable status from the payload
+and makes executables runnable by all installed users. A Linux-only helper
+regression covers a previously unknown executable with publish mode 0744.
+The Release shell suite passed all 1,262 tests after these changes. The
+packaging suite passed 15 tests locally, with its POSIX permission test
+deferred to native Linux CI.
+
+### Native desktop installers (2026-12-14)
+
+The installer workflow adds an NSIS EXE wrapping an msitools/wixl MSI,
+plus native DEB and RPM packages. Portable ZIP and tar.gz downloads remain.
+These builders require no paid tool subscription. The existing Azure
+service signs application files, then the MSI, then the EXE. PR tests have
+no OIDC permission and remain unsigned. Linux packages have SHA-256
+sidecars; no distribution repository or Linux signing key is configured.
+
+`ShellInstallation` recognizes package ownership metadata and blocks
+portable updates at eligibility, preparation, helper launch and file
+replacement. Corrupt markers also block replacement. Portable payloads
+cannot introduce an installation marker. Installed copies link to the
+release page for upgrades through their installer or package manager.
+The `--version` option runs without starting the desktop.
+
+Local validation passed 1,262 Release shell tests, 160 shared tests on
+each of net481 and net10.0, 14 packaging tests,
+7 release-note tests and 14 redistribution-notice tests. The NSIS setup
+source compiled with the pinned, SHA-256-verified 3.13 compiler. PowerShell
+scripts parse under Windows PowerShell 5.1 and workflow/action YAML parses.
+Native MSI/EXE install, major upgrade, repair, removal, and Ubuntu/Fedora
+package lifecycle tests are wired into CI and still require their first
+successful run. See [desktop installers](desktop-installers.md) for paths,
+silent deployment, the MSI version mapping and retained user settings.
 
 ### Batch recovery and desktop review (2026-12-11)
 

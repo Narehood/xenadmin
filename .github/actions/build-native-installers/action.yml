@@ -1,0 +1,104 @@
+name: Build native installer packages
+description: Build MSI, DEB and RPM packages from the tested portable payloads.
+inputs:
+  windows-artifact:
+    required: true
+    description: Artifact containing the portable Windows ZIP.
+  linux-artifact:
+    required: true
+    description: Artifact containing the portable Linux tarball.
+  version:
+    required: false
+    default: ''
+    description: Require this release version on both platforms when publishing.
+  artifact-prefix:
+    required: false
+    default: drop
+    description: Prefix for packages that have passed native acceptance.
+outputs:
+  version:
+    description: Windows application release version.
+    value: ${{ steps.build.outputs.version }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: ${{ inputs.windows-artifact }}
+        path: artifacts/installer-input/windows
+    - uses: actions/download-artifact@v8
+      with:
+        name: ${{ inputs.linux-artifact }}
+        path: artifacts/installer-input/linux
+    - name: Install free package builders and desktop test dependencies
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y msitools wixl rpm desktop-file-utils xvfb xauth xdotool openbox x11-utils
+    - name: Verify package identity and archive handling
+      shell: bash
+      run: python3 scripts/test-installer-packaging.py
+    - name: Build MSI, DEB and RPM packages
+      id: build
+      shell: bash
+      env:
+        EXPECTED_VERSION: ${{ inputs.version }}
+      run: |
+        mapfile -d '' windows < <(find artifacts/installer-input/windows -maxdepth 1 -type f -name '*.zip' -print0)
+        mapfile -d '' linux < <(find artifacts/installer-input/linux -maxdepth 1 -type f -name '*.tar.gz' -print0)
+        test "${#windows[@]}" -eq 1
+        test "${#linux[@]}" -eq 1
+        version_args=()
+        if [ -n "$EXPECTED_VERSION" ]; then version_args=(--version "$EXPECTED_VERSION"); fi
+        python3 scripts/package_shell.py native-packages --windows-archive "${windows[0]}" --linux-archive "${linux[0]}" --output-directory dist/native --fixtures-directory artifacts/installer-fixtures "${version_args[@]}"
+        python3 - <<'PY'
+        import json, os
+        from pathlib import Path
+        version = json.loads(Path('dist/native/installer-build.json').read_text())['windowsVersion']
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+            output.write('version=' + version + '\n')
+        PY
+        desktop-file-validate XcpNgCenter.Shell/packaging/xcp-ng-center-shell.desktop
+    - name: Test Debian install, upgrade, reinstall and removal
+      shell: bash
+      run: |
+        mapfile -d '' linux < <(find artifacts/installer-input/linux -maxdepth 1 -type f -name '*.tar.gz' -print0)
+        python3 scripts/test_linux_installer_packages.py --format deb --package-directory dist/native --archive "${linux[0]}" --evidence-directory artifacts/installer-acceptance-deb
+    - name: Test RPM installation on Fedora
+      shell: bash
+      run: |
+        mkdir -p artifacts/installer-acceptance-rpm
+        mapfile -d '' linux < <(find artifacts/installer-input/linux -maxdepth 1 -type f -name '*.tar.gz' -print0)
+        docker run --rm -v "$PWD:/workspace:ro" -v "$PWD/artifacts/installer-acceptance-rpm:/evidence" -w /workspace fedora:44 bash -c '
+          set -e
+          dnf install --assumeyes python3 rpm-build xorg-x11-server-Xvfb xauth xdotool openbox xprop
+          python3 scripts/test_linux_installer_packages.py --format rpm --package-directory dist/native --archive "$1" --evidence-directory /evidence
+        ' _ "${linux[0]}"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: installer-input-win-x64
+        path: dist/native/*.msi
+        if-no-files-found: error
+    - uses: actions/upload-artifact@v7
+      with:
+        name: installer-lifecycle-fixtures
+        path: artifacts/installer-fixtures/*.msi
+        if-no-files-found: error
+    - uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact-prefix }}-installers-linux-x64
+        path: |
+          dist/native/*.deb
+          dist/native/*.rpm
+          dist/native/*.deb.sha256
+          dist/native/*.rpm.sha256
+        if-no-files-found: error
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: installer-acceptance-linux
+        path: |
+          artifacts/installer-acceptance-deb
+          artifacts/installer-acceptance-rpm
+          dist/native/installer-build.json
+        if-no-files-found: ignore
