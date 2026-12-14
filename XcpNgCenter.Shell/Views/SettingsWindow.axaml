@@ -372,7 +372,7 @@
       <TabItem Header="About">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel Spacing="10" Margin="0,16,0,0">
-          <TextBlock Text="XCP-NG Center (Unofficial Client)"
+          <TextBlock Text="XCP-NG Center - Unofficial"
                      FontSize="16"
                      FontWeight="SemiBold" />
           <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto">

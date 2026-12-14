@@ -25,6 +25,10 @@ using System.Text;
 public static class XcpNgInstallerRegistry {
     [DllImport("msi.dll", CharSet = CharSet.Unicode)]
     public static extern uint MsiEnumRelatedProducts(string upgradeCode, uint reserved, uint index, StringBuilder productCode);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern uint ExtractIconEx(string path, int index, out IntPtr large, out IntPtr small, uint count);
+    [DllImport("user32.dll")]
+    public static extern bool DestroyIcon(IntPtr icon);
 }
 '@
 
@@ -112,8 +116,34 @@ try {
     Assert-InstallerCondition (Test-Path -LiteralPath $app) 'The MSI did not install the executable.'
     $marker = Get-Content -LiteralPath (Join-Path $install 'XcpNgCenter.Shell.installation.json') -Raw | ConvertFrom-Json
     Assert-InstallerCondition ($marker.packageType -eq 'msi' -and $marker.version -eq $version) 'The installation marker does not match the MSI.'
-    $shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'XCP-ng Center Shell/XCP-ng Center Shell.lnk'
+    $shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'XCP-NG Center - Unofficial/XCP-NG Center - Unofficial.lnk'
     Assert-InstallerCondition (Test-Path -LiteralPath $shortcut) 'The all-users Start menu shortcut is missing.'
+    $shell = $link = $null
+    try {
+        $shell = New-Object -ComObject WScript.Shell
+        $link = $shell.CreateShortcut($shortcut)
+        $location = $link.IconLocation
+        $separator = $location.LastIndexOf(',')
+        Assert-InstallerCondition ($separator -gt 0) 'The shortcut does not specify its icon index.'
+        $iconPath = $location.Substring(0, $separator).Trim('"')
+        Assert-InstallerCondition ([IO.Path]::GetExtension($iconPath) -ieq '.exe') 'The advertised shortcut must reference an executable icon resource.'
+        Assert-InstallerCondition ((Get-FileHash -LiteralPath $iconPath -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash) 'The shortcut icon resource differs from the installed executable.'
+        $large = $small = [IntPtr]::Zero
+        try {
+            $icons = [XcpNgInstallerRegistry]::ExtractIconEx($iconPath, 0, [ref]$large, [ref]$small, 1)
+            Assert-InstallerCondition ($icons -gt 0 -and $large -ne [IntPtr]::Zero -and $small -ne [IntPtr]::Zero) 'Windows could not extract the Start menu icon.'
+        }
+        finally {
+            if ($large -ne [IntPtr]::Zero) { [XcpNgInstallerRegistry]::DestroyIcon($large) | Out-Null }
+            if ($small -ne [IntPtr]::Zero) { [XcpNgInstallerRegistry]::DestroyIcon($small) | Out-Null }
+        }
+        $report.checks += [ordered]@{ operation = 'start-menu-icon'; valid = $true; name = 'XCP-NG Center - Unofficial' }
+    }
+    finally {
+        foreach ($item in @($link, $shell)) {
+            if ($null -ne $item) { [Runtime.InteropServices.Marshal]::FinalReleaseComObject($item) | Out-Null }
+        }
+    }
     if ($RequireSigned) {
         Assert-InstallerSignatures @('XcpNgCenter.Shell.exe', 'XcpNgCenter.Shell.dll', 'XcpNgCenter.Rfb.dll', 'CommandLib.dll', 'XenCenterLib.dll', 'XenModel.dll', 'XenOvfApi.dll' | ForEach-Object { Join-Path $install $_ })
     }
@@ -154,7 +184,12 @@ try {
     $installedProducts.Add($oldCode)
     $installedProducts.Add($newCode)
     Invoke-InstallerOperation @('/i', ('"' + $old + '"'), ('INSTALLFOLDER="' + $fixtureInstall + '"')) 'fixture-old-install'
+    $oldShortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'XCP-ng Center Shell Installer Tests/XCP-ng Center Shell Installer Tests.lnk'
+    $newShortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'XCP-NG Center - Unofficial Installer Tests/XCP-NG Center - Unofficial Installer Tests.lnk'
+    Assert-InstallerCondition (Test-Path -LiteralPath $oldShortcut) 'The legacy-name fixture shortcut is missing.'
     Invoke-InstallerOperation @('/i', ('"' + $new + '"')) 'fixture-upgrade'
+    Assert-InstallerCondition (-not (Test-Path -LiteralPath $oldShortcut)) 'Upgrade retained the old display-name shortcut.'
+    Assert-InstallerCondition (Test-Path -LiteralPath $newShortcut) 'Upgrade did not register the new display-name shortcut.'
     Assert-InstallerCondition ((Get-Content -LiteralPath (Join-Path $fixtureInstall 'installer-lifecycle-fixture.txt') -Raw) -ceq 'new') 'Upgrade did not replace the old payload.'
     Assert-InstallerCondition (-not (Test-Path -LiteralPath (Join-Path $fixtureInstall 'installer-obsolete-fixture.txt'))) 'Upgrade retained a removed file.'
     $related = @(Get-RelatedInstallerProducts $fixtureFamily)

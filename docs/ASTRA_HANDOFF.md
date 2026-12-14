@@ -1,8 +1,38 @@
 # Astra / Astro handoff
 
-Last updated: 2026-12-14 (local date). Desktop installers and signing follow-up.
+Last updated: 2026-12-14 (local date). Desktop identity, icons and installer appearance.
 
 ## Start here
+
+### Desktop identity and installer appearance (2026-12-14)
+
+The displayed product name is now `XCP-NG Center - Unofficial` in the app,
+Windows setup/registration/shortcuts, Linux desktop entry and release title.
+Executable/package IDs, upgrade GUIDs, registry and profile paths retain their
+existing identity. The old-name upgrade fixture checks directory retention
+and replacement of the old Start menu entry with the new name.
+
+The advertised shortcut previously used raw ICO data with an extensionless
+icon identifier. Its icon now uses the apphost's PE resources under an `.exe`
+identifier and index 0. Native installer acceptance checks the actual link's
+icon path, verifies its bytes and asks Windows to extract both icon sizes.
+The common Avalonia Window style now assigns the app icon explicitly. A local
+real desktop launch returned both small and large icons through WM_GETICON;
+packaged Windows smoke checks enforce that result in normal and safe modes.
+
+The NSIS wizard uses Modern UI 2's native license, directory and progress
+pages with Segoe UI, branded headers and completion text. It still extracts
+no runtime plug-in DLLs; compilation checks the fully expanded macro output.
+The six cache handling cases passed with this UI, and its license page was
+visually inspected on an isolated Windows desktop without installing anything.
+Local validation passed all 1,262 shell tests and 160 shared tests per target.
+Packaging checks passed 17 tests locally, with one POSIX permission case
+reserved for Linux CI. Modern UI compilation and all six cache cases passed.
+New native shortcut-icon and renamed-installer upgrade checks await CI.
+
+The earlier installer work in PR #75 merged as `245dc350` and was published
+as `v2026.12.14.285`. Its signed Windows and Ubuntu/Fedora lifecycle tests all
+passed. The previous entries below record the intermediate review state.
 
 ### Setup failure cleanup and first native run (2026-12-14)
 

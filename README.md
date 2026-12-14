@@ -2,9 +2,9 @@
 
 Windows and Linux management client for [XCP-ng](https://xcp-ng.org) environments — manage hosts, pools, storage, networks, and virtual machines.
 
-The published app is **XCP-ng Center Shell** (codename Awa), an Avalonia client for Windows and Linux. The classic WinForms client, `XenAdmin`, remains in this repository for Windows. The official graphical client for XCP-ng is [Xen Orchestra](https://xen-orchestra.com). XCP-ng Center is maintained by community members and hosted by the XCP-ng project.
+The published app is **XCP-NG Center - Unofficial** (codename Awa), an Avalonia client for Windows and Linux. The classic WinForms client, `XenAdmin`, remains in this repository for Windows. The official graphical client for XCP-ng is [Xen Orchestra](https://xen-orchestra.com). XCP-ng Center is maintained by community members and hosted by the XCP-ng project.
 
-![XCP-ng Center Shell](branding-xcp-ng/Images/XCP-ng_Center_Screenshot.png)
+![XCP-NG Center - Unofficial](branding-xcp-ng/Images/XCP-ng_Center_Screenshot.png)
 
 ## Get the app
 
@@ -25,7 +25,7 @@ The in-app updater defaults to regular releases. Enable **Settings → About →
 
 ### Windows
 
-1. Create a folder you own, for example `%USERPROFILE%\Apps\XCP-ng Center Shell`.
+1. Create a folder you own, for example `%USERPROFILE%\Apps\XCP-NG Center - Unofficial`.
 2. Extract the entire zip into that folder. The files belong at the root of the folder, alongside `INSTALL.TXT`.
 3. Run `XcpNgCenter.Shell.exe`.
 

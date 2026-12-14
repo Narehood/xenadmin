@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="XcpNgCenter.Shell.Views.SplashWindow"
-        Title="XCP-ng Center"
+        Title="XCP-NG Center - Unofficial"
         Width="420" Height="228"
         CanResize="False"
         WindowDecorations="None"
@@ -31,7 +31,7 @@
                Width="64" Height="64"
                VerticalAlignment="Center" />
         <StackPanel Spacing="4" VerticalAlignment="Center">
-          <TextBlock Text="XCP-ng Center"
+          <TextBlock Text="XCP-NG Center"
                      FontSize="26"
                      FontWeight="Bold"
                      Foreground="{DynamicResource Brush.TextPrimary}" />

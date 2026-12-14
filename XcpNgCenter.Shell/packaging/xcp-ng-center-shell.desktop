@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=XCP-ng Center Shell
+Name=XCP-NG Center - Unofficial
 Comment=Manage XCP-ng hosts, pools and virtual machines
 Exec=/opt/xcp-ng-center-shell/XcpNgCenter.Shell
 TryExec=/opt/xcp-ng-center-shell/XcpNgCenter.Shell

@@ -28,11 +28,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     public bool RequiresMainPassword => _credentialVault.RequiresMainPassword;
 
-    public string BrandName => "XCP-ng Center";
+    public string BrandName => ShellBranding.ShortName;
 
     public string VersionDisplay => ShellVersionInfo.TagDisplay;
 
-    public string Tagline => "Manage pools, hosts, and VMs with a calmer console.";
+    public string Tagline => "Unofficial client for XCP-ng pools, hosts, and VMs.";
 
     public HostedConsoleSession ConsoleSession => _consoleSession;
 

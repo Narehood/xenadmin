@@ -641,7 +641,7 @@ public partial class NewVmWizardViewModel : ViewModelBase
                     var disk = new VDI
                     {
                         name_label = $"{vmName} {device.userdevice}",
-                        name_description = "Created by XCP-ng Center Shell",
+                        name_description = "Created by " + ShellBranding.DisplayName,
                         virtual_size = size,
                         type = type,
                         read_only = false,
@@ -688,7 +688,7 @@ public partial class NewVmWizardViewModel : ViewModelBase
             var disk = new VDI
             {
                 name_label = $"{vmName} 0",
-                name_description = "Created by XCP-ng Center Shell",
+                name_description = "Created by " + ShellBranding.DisplayName,
                 virtual_size = preferredSize > 0 ? preferredSize : Util.BINARY_GIGA,
                 type = vdi_type.user,
                 read_only = false,
