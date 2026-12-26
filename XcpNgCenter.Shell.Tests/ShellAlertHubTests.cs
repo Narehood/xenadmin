@@ -100,6 +100,43 @@ public sealed class ShellAlertHubTests(InfrastructureRenderingFixture rendering)
         public override string Description => throw new FormatException("Synthetic alert formatting error");
     }
 
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(20, false)]
+    [InlineData(128, false)]
+    [InlineData(129, true)]
+    public Task SecondServerResetsTheExistingHistoryOnlyForLargeBatches(int incoming, bool reset)
+        => WithShell((main, hub) =>
+        {
+            using var first = Server("first");
+            using var second = Server("second");
+            first.Cache.UpdateFrom(first, Enumerable.Range(0, 500).Select(i => Add($"a-{i}", i * 2)).ToList());
+            second.Cache.UpdateFrom(second, Enumerable.Range(0, incoming).Select(i => Add($"b-{i}", i * 2 + 1)).ToList());
+            hub.Attach(first);
+            var selected = main.AlertItems[250];
+            selected.IsSelected = true;
+            var changes = new List<NotifyCollectionChangedAction>();
+            main.AlertItems.CollectionChanged += (_, e) => changes.Add(e.Action);
+
+            hub.Attach(second);
+
+            if (reset)
+                Assert.Equal([NotifyCollectionChangedAction.Reset], changes);
+            else
+                Assert.Equal(Enumerable.Repeat(NotifyCollectionChangedAction.Add, incoming), changes);
+            Assert.Equal(500 + incoming, main.AlertCount);
+            Assert.Same(selected, main.AlertItems[250]);
+            Assert.True(selected.IsSelected);
+            Assert.Equal(["b-1", "a-1", "b-0", "a-0"], Ids(main).TakeLast(4));
+
+            changes.Clear();
+            hub.Detach(second);
+            Assert.Equal([NotifyCollectionChangedAction.Reset], changes);
+            Assert.Equal(500, main.AlertCount);
+            Assert.Same(selected, main.AlertItems[250]);
+            Assert.True(selected.IsSelected);
+        });
+
     [Fact]
     public Task OtherServersKeepTheirRowsSelectionAndPendingDismissalAcrossBatches()
         => WithShell((main, hub) =>

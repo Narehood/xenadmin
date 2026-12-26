@@ -145,6 +145,14 @@ public partial class MainViewModel
                 case CollectionChangeAction.Remove when e.Element is Alert removed:
                     RemoveAlertRow(removed);
                     break;
+                case CollectionChangeAction.Add when e.Element is IReadOnlyList<Alert> batch
+                    && batch.Count <= AlertItems.Count && batch.Count <= 128:
+                    // A reset rebinds every visible row. Insert small secondary backlogs in
+                    // arrival order, but bound the repeated scans and shifts for large batches.
+                    foreach (var alert in batch)
+                        if (!alert.Dismissing)
+                            InsertAlertRow(alert);
+                    break;
                 case CollectionChangeAction.Refresh:
                     RebuildAlertItems();
                     return;
