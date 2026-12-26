@@ -62,47 +62,35 @@ namespace XenCenterLib
 
         public static int NaturalCompare(string s1, string s2)
         {
+            // Culture-equivalent strings can differ in length or individual characters.
             if (string.Compare(s1, s2, StringComparison.CurrentCultureIgnoreCase) == 0)
-            {
-                // Strings are identical
                 return 0;
-            }
 
             if (s1 == null)
                 return -1;
             if (s2 == null)
                 return 1;
 
-            char[] chars1 = s1.ToCharArray();
-            char[] chars2 = s2.ToCharArray();
-
             // Compare strings char by char
-            int min = Math.Min(chars1.Length, chars2.Length);
+            int min = Math.Min(s1.Length, s2.Length);
             for (int i = 0; i < min; i++)
             {
-                char c1 = chars1[i];
-                char c2 = chars2[i];
+                char c1 = s1[i];
+                char c2 = s2[i];
 
                 bool c1IsDigit = char.IsDigit(c1);
-                bool c2IsDigit = char.IsDigit(c2);
+                if (!c1IsDigit && c1 == c2)
+                    continue;
 
-                if (!c1IsDigit && !c2IsDigit)
-                {
-                    // Two non-digits. Do a string (i.e. alphabetical) comparison.
-                    int tmp = String.Compare(s1.Substring(i, 1), s2.Substring(i, 1), StringComparison.CurrentCultureIgnoreCase);
-                    if (tmp == 0)
-                        continue;  // Identical non-digits. Move onto next character.
-                    else
-                        return tmp;
-                }
-                else if (c1IsDigit && c2IsDigit)
+                bool c2IsDigit = char.IsDigit(c2);
+                if (c1IsDigit && c2IsDigit)
                 {
                     // See how many digits there are in a row in each string.
                     int j = 1;
-                    while (i + j < chars1.Length && char.IsDigit(chars1[i + j]))
+                    while (i + j < s1.Length && char.IsDigit(s1[i + j]))
                         j++;
                     int k = 1;
-                    while (i + k < chars2.Length && char.IsDigit(chars2[i + k]))
+                    while (i + k < s2.Length && char.IsDigit(s2[i + k]))
                         k++;
 
                     // A number that is shorter in decimal places must be smaller.
@@ -118,8 +106,8 @@ namespace XenCenterLib
                     // The two integers have the same number of digits. Compare them digit by digit.
                     for (int m = i; m < i + j; m++)
                     {
-                        if (chars1[m] != chars2[m])
-                            return chars1[m] - chars2[m];
+                        if (s1[m] != s2[m])
+                            return s1[m] - s2[m];
                     }
 
                     // Skip the characters we've already compared, so we don't have to do them again. (CA-50738)
@@ -127,14 +115,14 @@ namespace XenCenterLib
                     i += j - 1;
                     continue;
                 }
-                else
-                {
-                    // We're comparing a digit to a non-digit.
-                    return String.Compare(s1.Substring(i, 1), s2.Substring(i, 1), StringComparison.CurrentCultureIgnoreCase);
-                }
+
+                // Only equivalent non-digits can continue. A digit paired with a non-digit is final.
+                int result = string.Compare(s1, i, s2, i, 1, StringComparison.CurrentCultureIgnoreCase);
+                if (result != 0 || c1IsDigit != c2IsDigit)
+                    return result;
             }
             // The shorter string comes first.
-            return chars1.Length - chars2.Length;
+            return s1.Length - s2.Length;
         }
 
         private static readonly Regex IPRegex = new Regex(@"^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$");
