@@ -435,9 +435,9 @@ namespace XenAdmin.Model
                 return;
 
             // Then check the object is not already in the folder
-            for (int i = 0; i < target.XenObjects.Length; i++)
+            foreach (IXenObject child in target.XenObjects)
             {
-                if (target.XenObjects[i].opaque_ref == ixmo.opaque_ref)
+                if (child.opaque_ref == ixmo.opaque_ref)
                     return;
             }
 

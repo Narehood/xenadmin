@@ -30,6 +30,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using XenAPI;
 
@@ -159,18 +160,11 @@ namespace XenAdmin.Actions
 
         protected void DeleteOrMove(IXenObject obj, Folder folder, Func<bool> cancelling)
         {
-            // if, by moving candidate, we make its parent
-            // empty, then we must add from's parent to the empty list
             // CA-34379: Folder actions do not work with sudo. Make sure destructive operations are called last.
-
+            // Recheck for each move. A second distinct child means the parent will stay non-empty.
             string parent = obj.Path;
-            if (!string.IsNullOrEmpty(parent))
-            {
-                if (new List<IXenObject>(Folders.Children(parent)).Count == 1)
-                {
-                    MarkEmptyFolder(obj.Connection, parent);
-                }
-            }
+            if (!string.IsNullOrEmpty(parent) && Folders.Children(parent).Take(2).Count() == 1)
+                MarkEmptyFolder(obj.Connection, parent);
 
             MoveContents(obj, folder == null ? null : folder.opaque_ref, cancelling);
         }
