@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -17,6 +18,7 @@ public partial class MainWindow : Window
     private int _appliedDesktopHeight = -1;
     private double _savedInfraScrollOffset;
     private bool _hasSavedInfraScroll;
+    private (AlertItemRow Row, int Index, double Offset)? _pendingAlertAnchor;
 
     public MainWindow()
     {
@@ -109,6 +111,40 @@ public partial class MainWindow : Window
         if (InfraTree == null)
             return null;
         return InfraTree.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+    }
+
+    private void OnGlobalAlertIndexChanged(object? sender, ContainerIndexChangedEventArgs e)
+    {
+        if (!GlobalAlertItems.IsEffectivelyVisible || GlobalAlertScroll.Offset.Y <= 0 ||
+            e.Container != GlobalAlertScroll.CurrentAnchor || e.Container.DataContext is not AlertItemRow row)
+            return;
+
+        // An edit above variable-height rows can cause the panel to re-estimate their positions
+        // and recycle the scroll anchor. Track its new index across changes until layout settles.
+        if (_pendingAlertAnchor == null)
+            GlobalAlertItems.LayoutUpdated += RestoreGlobalAlertAnchor;
+        _pendingAlertAnchor = (row, e.NewIndex, GlobalAlertScroll.Offset.Y);
+    }
+
+    private void RestoreGlobalAlertAnchor(object? sender, EventArgs e)
+    {
+        var items = GlobalAlertItems;
+        var scroll = GlobalAlertScroll;
+        items.LayoutUpdated -= RestoreGlobalAlertAnchor;
+        if (_pendingAlertAnchor is not { } anchor)
+            return;
+        _pendingAlertAnchor = null;
+
+        // Respect intervening scrolling, removal of the anchor, and Avalonia's own anchoring.
+        if (!items.IsEffectivelyVisible || scroll.Offset.Y != Math.Min(anchor.Offset, scroll.ScrollBarMaximum.Y) ||
+            (uint)anchor.Index >= (uint)items.ItemCount || !ReferenceEquals(items.ItemsView[anchor.Index], anchor.Row))
+            return;
+        if (items.ContainerFromIndex(anchor.Index) is { IsEffectivelyVisible: true } container &&
+            container.TranslatePoint(default, scroll) is { } point &&
+            point.Y < scroll.Viewport.Height && point.Y + container.Bounds.Height > 0)
+            return;
+
+        items.ScrollIntoView(anchor.Index);
     }
 
     private void OnConsoleFoldScrollSizeChanged(object? sender, SizeChangedEventArgs e)
