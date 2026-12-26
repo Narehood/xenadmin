@@ -1,20 +1,8 @@
 # Astra / Astro handoff
 
-Last updated: 2026-12-26 (local date). Legacy LUN-per-VDI multipath checks.
+Last updated: 2026-12-14 (local date). Desktop identity, icons and installer appearance.
 
 ## Start here
-
-### Legacy LUN-per-VDI multipath checks (2026-12-26)
-
-`SR.GetMultiPathStatusLunPerVDI` resolves the SR's disks once per check,
-on the first usable SCSI mapping. A second mapping builds an ordinal UUID
-lookup if multiple disks resolved. The lookup expires with the call.
-`GetMultiPathStatusLunPerSR` is unchanged.
-
-`SrMultipathTests` covers resolution counts, duplicate and null UUIDs,
-PBD ordering, inactive and malformed paths, missing references, guest
-power state, disk replacement and disconnect. Coverage uses synthetic
-cache records. Live legacy storage and the Windows UI remain unverified.
 
 ### Icon and window-identity review follow-up (2026-12-14)
 
@@ -1949,6 +1937,18 @@ Evidence: `%LOCALAPPDATA%/Temp/sandy-memory-check` (`Program.cs` and
 `bin/Release/net8.0/results.log`, `memory-*.png`). Existing Windows ACL test analyzer
 warnings remain. Live host/guest RRD traffic and Linux desktop rendering still
 need manual testing; full WinForms builds and platform publishes run in CI.
+
+### Legacy LUN-per-VDI multipath checks (2026-12-26)
+
+In `94b1c3f6f`, `SR.GetMultiPathStatusLunPerVDI` resolves the SR's disks once per check,
+on the first usable SCSI mapping. A second mapping builds an ordinal UUID
+lookup if multiple disks resolved. The lookup expires with the call.
+`GetMultiPathStatusLunPerSR` is unchanged.
+
+`SrMultipathTests` covers resolution counts, duplicate and null UUIDs,
+PBD ordering, inactive and malformed paths, missing references, guest
+power state, disk replacement and disconnect. Coverage uses synthetic
+cache records. Live legacy storage and the Windows UI remain unverified.
 
 ### Circular update progress and standalone inventory (2026-09-11)
 
