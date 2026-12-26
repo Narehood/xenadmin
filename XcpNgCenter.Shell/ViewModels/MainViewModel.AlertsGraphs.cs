@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -18,11 +19,12 @@ namespace XcpNgCenter.Shell.ViewModels;
 public partial class MainViewModel
 {
     private readonly ShellAlertHub _alertHub = new();
-    private readonly Dictionary<Alert, AlertItemRow> _alertRows = new();
+    private readonly AlertRowCollection _alertItems = new();
+    private Dictionary<Alert, AlertItemRow> _alertRows = new();
     private ShellRrdMaintainer? _rrdMaintainer;
     private string? _rrdObjectKey;
 
-    public ObservableCollection<AlertItemRow> AlertItems { get; } = new();
+    public ObservableCollection<AlertItemRow> AlertItems => _alertItems;
 
     public ObservableCollection<PerformanceGraphRow> PerformanceGraphs { get; } = new();
 
@@ -113,6 +115,8 @@ public partial class MainViewModel
         ShellAlertFixActions.OpenHaConfiguration = null;
         StopPerformancePolling();
         _alertHub.Dispose();
+        foreach (var row in _alertRows.Values)
+            row.PropertyChanged -= OnAlertRowPropertyChanged;
         _alertRows.Clear();
         AlertItems.Clear();
     }
@@ -130,6 +134,9 @@ public partial class MainViewModel
     {
         void Apply()
         {
+            if (_disposed)
+                return;
+
             switch (e.Action)
             {
                 case CollectionChangeAction.Add when e.Element is Alert added:
@@ -140,10 +147,11 @@ public partial class MainViewModel
                     break;
                 case CollectionChangeAction.Refresh:
                     RebuildAlertItems();
-                    break;
+                    return;
                 default:
-                    RebuildAlertItems();
-                    break;
+                    // AddRange and RemoveAll both send one event with a collection payload.
+                    ReplaceAlertItems(keepExistingRows: true);
+                    return;
             }
 
             RefreshAlertCount();
@@ -155,23 +163,72 @@ public partial class MainViewModel
             Dispatcher.UIThread.Post(Apply);
     }
 
-    private void RebuildAlertItems()
+    private void RebuildAlertItems() => ReplaceAlertItems(keepExistingRows: false);
+
+    private void ReplaceAlertItems(bool keepExistingRows)
     {
-        AlertItems.Clear();
-        _alertRows.Clear();
-        foreach (var alert in Alert.NonDismissingAlerts.OrderByDescending(a => a.Timestamp))
-            InsertAlertRow(alert);
+        var alerts = Alert.Alerts;
+        // A live insertion goes before all equal timestamps. Reverse arrival order before
+        // the stable sort so a batch produces exactly the same order, including across servers.
+        Array.Reverse(alerts);
+        var rows = new List<AlertItemRow>(alerts.Length);
+        var previous = _alertRows;
+        _alertRows = new Dictionary<Alert, AlertItemRow>(alerts.Length);
+        foreach (var alert in alerts.OrderByDescending(a => a.Timestamp))
+        {
+            // Keep existing rows (including pending dismissals) until their alert is removed.
+            if (keepExistingRows && previous.Remove(alert, out var row))
+            {
+                _alertRows.Add(alert, row);
+                rows.Add(row);
+            }
+            else if (!alert.Dismissing && TryCreateAlertRow(alert) is { } added)
+                rows.Add(added);
+        }
+
+        foreach (var removed in previous.Values)
+            removed.PropertyChanged -= OnAlertRowPropertyChanged;
+        _alertItems.ReplaceAll(rows);
         RefreshAlertCount();
+    }
+
+    private sealed class AlertRowCollection : ObservableCollection<AlertItemRow>
+    {
+        public void ReplaceAll(List<AlertItemRow> rows)
+        {
+            CheckReentrancy();
+            Items.Clear();
+            foreach (var row in rows)
+                Items.Add(row);
+            OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
+            OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+            OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+        }
+    }
+
+    private AlertItemRow? TryCreateAlertRow(Alert alert)
+    {
+        if (_alertRows.ContainsKey(alert))
+            return null;
+
+        AlertItemRow row;
+        try { row = new AlertItemRow(alert); }
+        catch (Exception error)
+        {
+            // A formatting failure used to affect only one AddAlert notification.
+            log4net.LogManager.GetLogger(typeof(MainViewModel)).Error("Failed to display an alert.", error);
+            return null;
+        }
+
+        row.PropertyChanged += OnAlertRowPropertyChanged;
+        _alertRows.Add(alert, row);
+        return row;
     }
 
     private void InsertAlertRow(Alert alert)
     {
-        if (_alertRows.ContainsKey(alert))
+        if (TryCreateAlertRow(alert) is not { } row)
             return;
-
-        var row = new AlertItemRow(alert);
-        row.PropertyChanged += OnAlertRowPropertyChanged;
-        _alertRows[alert] = row;
 
         var insertAt = 0;
         while (insertAt < AlertItems.Count && AlertItems[insertAt].Alert.Timestamp > alert.Timestamp)
@@ -199,7 +256,6 @@ public partial class MainViewModel
     private void RefreshAlertCount()
     {
         AlertCount = Alert.NonDismissingAlertCount;
-        DismissAllAlertsCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand]
