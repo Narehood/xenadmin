@@ -462,16 +462,41 @@ namespace XenAdmin.Core
         }
 
 
+        // Count comparisons instead of collisions so matches near the front stay cheap.
+        // After roughly eight comparisons per label, index the names for the rest of this call.
+        private const long NameComparisonsPerLabel = 8;
+
         public static string MakeUniqueName(string stub, List<string> compareAgainst)
         {
-            string pre = stub;
-            int i = 1;
-            while (compareAgainst.Contains(stub))
+            if (!compareAgainst.Contains(stub))
+                return stub;
+
+            long comparisonsLeft = NameComparisonsPerLabel * compareAgainst.Count;
+            string pattern = Messages.NEWVM_DEFAULTNAME;
+            int suffix = 1;
+            do
             {
-                stub = string.Format(Messages.NEWVM_DEFAULTNAME, pre, i);
-                i++;
+                string name = string.Format(pattern, stub, suffix++);
+                int index = compareAgainst.IndexOf(name);
+                if (index < 0)
+                    return name;
+
+                comparisonsLeft -= index + 1;
+            } while (comparisonsLeft > 0);
+
+            var names = new HashSet<string>(compareAgainst, StringComparer.Ordinal);
+            return NextAvailableName(stub, suffix, names, checkHidden: false);
+        }
+
+        private static string NextAvailableName(string stub, int suffix, HashSet<string> names, bool checkHidden)
+        {
+            string pattern = Messages.NEWVM_DEFAULTNAME;
+            while (true)
+            {
+                string name = string.Format(pattern, stub, suffix++);
+                if (!names.Contains(name) && (!checkHidden || !names.Contains(MakeHiddenName(name))))
+                    return name;
             }
-            return stub;
         }
 
         public static string MakeUniqueNameFromPattern(string pattern, List<string> compareAgainst, int startAt)
@@ -1242,17 +1267,38 @@ namespace XenAdmin.Core
 
         public static string DefaultVMName(string p, IXenConnection connection)
         {
-            int i = 0;
+            // Cache.VMs copies the inventory under a lock. Reuse one snapshot for this suggestion.
+            VM[] vms = connection.Cache.VMs;
+            long comparisonsLeft = NameComparisonsPerLabel * vms.Length;
+            string pattern = Messages.NEWVM_DEFAULTNAME;
+            int suffix = 1;
             do
             {
-                string name = string.Format(Messages.NEWVM_DEFAULTNAME, p, ++i);
-                string hiddenName = MakeHiddenName(name);
+                string name = string.Format(pattern, p, suffix++);
+                int index = IndexOfVMName(vms, name);
+                if (index < 0)
+                    return name;
 
-                if (connection.Cache.VMs.Any(v => v.name_label == name || v.name_label == hiddenName))
-                    continue;
+                // Each VM label is checked against both the visible and hidden name.
+                comparisonsLeft -= 2L * (index + 1);
+            } while (comparisonsLeft > 0);
 
-                return name;
-            } while (true);
+            var names = new HashSet<string>(vms.Length, StringComparer.Ordinal);
+            foreach (VM vm in vms)
+                names.Add(vm.name_label);
+            return NextAvailableName(p, suffix, names, checkHidden: true);
+        }
+
+        private static int IndexOfVMName(VM[] vms, string name)
+        {
+            string hiddenName = MakeHiddenName(name);
+            for (int i = 0; i < vms.Length; i++)
+            {
+                string label = vms[i].name_label;
+                if (label == name || label == hiddenName)
+                    return i;
+            }
+            return -1;
         }
 
         public static bool CompareLists<T>(List<T> l1, List<T> l2)
