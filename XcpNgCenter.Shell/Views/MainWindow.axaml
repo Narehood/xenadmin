@@ -438,12 +438,18 @@
                        Foreground="{DynamicResource Brush.Ok}"
                        IsVisible="{Binding PropertyCopyFeedback.Length}" />
           </StackPanel>
-          <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+          <ScrollViewer x:Name="GlobalAlertScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="8" Margin="0,0,4,0">
               <TextBlock Text="No alerts. Messages from all connected pools appear here."
                          Foreground="{DynamicResource Brush.TextMuted}"
                          IsVisible="{Binding !HasAlertItems}" />
-              <ItemsControl ItemsSource="{Binding AlertItems}">
+              <controls:GlobalAlertList x:Name="GlobalAlertItems" ItemsSource="{Binding AlertItems}"
+                                        ContainerIndexChanged="OnGlobalAlertIndexChanged">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <VirtualizingStackPanel CacheLength="0.05" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:AlertItemRow">
                     <Border BorderBrush="{DynamicResource Brush.StrokeSubtle}"
@@ -506,7 +512,7 @@
                     </Border>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
-              </ItemsControl>
+              </controls:GlobalAlertList>
             </StackPanel>
           </ScrollViewer>
         </Grid>
