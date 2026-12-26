@@ -443,24 +443,13 @@
               <TextBlock Text="No alerts. Messages from all connected pools appear here."
                          Foreground="{DynamicResource Brush.TextMuted}"
                          IsVisible="{Binding !HasAlertItems}" />
-              <ItemsControl x:Name="GlobalAlertItems" ItemsSource="{Binding AlertItems}"
-                            ContainerIndexChanged="OnGlobalAlertIndexChanged"
-                            KeyboardNavigation.TabNavigation="Local">
+              <controls:GlobalAlertList x:Name="GlobalAlertItems" ItemsSource="{Binding AlertItems}"
+                                        ContainerIndexChanged="OnGlobalAlertIndexChanged">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
-                    <!-- Keep the next row available when Tab reaches the viewport edge. -->
                     <VirtualizingStackPanel CacheLength="0.05" />
                   </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
-                <!-- Recycled containers can be attached in reverse order when scrolling up.
-                     Give each row keyboard focus and keep Tab order local to the displayed rows. -->
-                <ItemsControl.ItemContainerTheme>
-                  <ControlTheme TargetType="ContentPresenter">
-                    <Setter Property="Focusable" Value="True" />
-                    <Setter Property="KeyboardNavigation.TabNavigation" Value="Local" />
-                    <Setter Property="TabIndex" Value="{Binding $self.Bounds.Y}" />
-                  </ControlTheme>
-                </ItemsControl.ItemContainerTheme>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:AlertItemRow">
                     <Border BorderBrush="{DynamicResource Brush.StrokeSubtle}"
@@ -523,7 +512,7 @@
                     </Border>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
-              </ItemsControl>
+              </controls:GlobalAlertList>
             </StackPanel>
           </ScrollViewer>
         </Grid>

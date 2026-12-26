@@ -161,6 +161,20 @@ A separate timeout test stopped a synthetic child and its worker. Comparing
 the previous Windows ZIP with its staging folder matched all 250 files.
 An elevated update on an installed copy remains untested.
 
+### Keyboard navigation in the global alert history (2026-12-26, PR #85)
+
+The Avalonia alert list now uses the alert index when Tab or Shift-Tab crosses
+rows. It realizes a missing neighbor on demand and leaves navigation within a
+row to Avalonia. Sorting the existing containers by screen position in
+`8efe14662` could strand focus after a message taller than the viewport.
+
+`GlobalAlertRenderingTests` walks the enabled checkboxes, Copy and Fix buttons
+in both directions with short messages and a 100-line message. It verifies
+that the focused control is in view and that selection survives recycling.
+In a separate headless shell run, both directions reached all 65 alerts and
+exited the list at five window sizes from 960 × 640 to 1920 × 1080. This
+exercises synthetic alerts. A physical desktop and a live pool remain untested.
+
 ### Animated startup banner (2026-12-11)
 
 The Avalonia splash in `4ec4230d0` (Windows build `2026.12.11.4`) draws a clockwise

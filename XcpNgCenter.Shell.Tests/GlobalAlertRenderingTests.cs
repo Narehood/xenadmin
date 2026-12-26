@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -6,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using XcpNgCenter.Shell.Services;
 using XcpNgCenter.Shell.ViewModels;
 using XcpNgCenter.Shell.Views;
 using XenAdmin.Alerts;
@@ -47,7 +49,9 @@ public sealed class GlobalAlertRenderingTests(InfrastructureRenderingFixture ren
             Assert.False(last.IsEnabled);
 
             // After a jump to the end, the newly realized rows can be in reverse visual-tree order.
-            Assert.True(items.ContainerFromIndex(rows.Count - 1)!.Focus());
+            var lastCopy = items.ContainerFromIndex(rows.Count - 1)!.GetVisualDescendants()
+                .OfType<Button>().Single(button => button.Content is "Copy");
+            Assert.True(lastCopy.Focus());
             window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.Shift);
             window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.Shift);
             Assert.Same(rows[^2], Assert.IsAssignableFrom<Control>(window.FocusManager!.GetFocusedElement()).DataContext);
@@ -60,39 +64,52 @@ public sealed class GlobalAlertRenderingTests(InfrastructureRenderingFixture ren
         });
     }
 
-    [Fact]
-    public Task TabAndShiftTabReachRowsBeyondTheInitiallyRealizedContainers()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task TabAndShiftTabReachRowsBeyondTheInitiallyRealizedContainers(bool tallAlert)
     {
-        var rows = new ObservableCollection<AlertItemRow>(
-            Enumerable.Range(0, 24).Select(i => new AlertItemRow(new TestAlert(i))));
+        // An alert taller than the viewport can leave the next row entirely unrealized.
+        var longDescription = tallAlert ? string.Join("\n", Enumerable.Repeat("Detail", 100)) : null;
+        var rows = new ObservableCollection<AlertItemRow>();
+        var stops = new List<(AlertItemRow Row, string? Button)>();
+        for (var i = 0; i < 24; i++)
+        {
+            var row = new AlertItemRow(new TestAlert(i, i == 12 ? longDescription : null)) { CanDismiss = i % 5 != 1 };
+            rows.Add(row);
+            if (row.CanDismiss)
+                stops.Add((row, null));
+            stops.Add((row, "Copy"));
+            stops.Add((row, "Fix"));
+        }
+
         return WithAlerts(rows, (window, items, scroll) =>
         {
-            var last = rows.Count - 1;
-            Assert.Null(items.ContainerFromIndex(last));
-            Assert.True(items.ContainerFromIndex(0)!.Focus());
-            Traverse(0, last, RawInputModifiers.None);
+            Assert.Null(items.ContainerFromIndex(rows.Count - 1));
+            var first = items.ContainerFromIndex(0)!.GetVisualDescendants().OfType<CheckBox>().Single();
+            Assert.True(first.Focus());
+            for (var i = 1; i < stops.Count; i++)
+                Move(i, RawInputModifiers.None);
             Assert.True(scroll.Offset.Y > scroll.Viewport.Height);
             Assert.Null(items.ContainerFromIndex(0));
-            Traverse(last, 0, RawInputModifiers.Shift);
+            for (var i = stops.Count - 2; i >= 0; i--)
+                Move(i, RawInputModifiers.Shift);
 
-            void Traverse(int index, int end, RawInputModifiers modifiers)
+            void Move(int index, RawInputModifiers modifiers)
             {
-                // Each alert has several tab stops. Never skip an alert or leave the pane early.
-                var step = Math.Sign(end - index);
-                for (int key = 0; key < rows.Count * 5 && index != end; key++)
-                {
-                    window.KeyPressQwerty(PhysicalKey.Tab, modifiers);
-                    window.KeyReleaseQwerty(PhysicalKey.Tab, modifiers);
-                    Dispatcher.UIThread.RunJobs();
-                    window.UpdateLayout();
-                    var focused = Assert.IsAssignableFrom<Control>(window.FocusManager!.GetFocusedElement());
-                    if (ReferenceEquals(rows[index], focused.DataContext))
-                        continue;
-
-                    index += step;
-                    Assert.Same(rows[index], focused.DataContext);
-                }
-                Assert.Equal(end, index);
+                window.KeyPressQwerty(PhysicalKey.Tab, modifiers);
+                window.KeyReleaseQwerty(PhysicalKey.Tab, modifiers);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                var focused = Assert.IsAssignableFrom<Button>(window.FocusManager!.GetFocusedElement());
+                var (row, button) = stops[index];
+                Assert.Same(row, focused.DataContext);
+                if (button == null)
+                    Assert.IsType<CheckBox>(focused);
+                else
+                    Assert.Equal(button, focused.Content);
+                var top = focused.TranslatePoint(default, scroll)!.Value.Y;
+                Assert.InRange(top, 0, scroll.Viewport.Height - focused.Bounds.Height);
             }
         });
     }
@@ -147,25 +164,43 @@ public sealed class GlobalAlertRenderingTests(InfrastructureRenderingFixture ren
     private Task WithAlerts(ObservableCollection<AlertItemRow> rows, Action<MainWindow, ItemsControl, ScrollViewer> verify)
         => rendering.Run(() =>
         {
-            // Apply the control templates before constructing the window, without starting a shell profile.
+            // Real command bindings determine which buttons can receive focus. Keep the
+            // profile local to this test and restore the view model's global privacy binding.
+            var privacy = typeof(IdentifierPrivacy).GetField("_settings", BindingFlags.NonPublic | BindingFlags.Static)!;
+            var previousSettings = privacy.GetValue(null);
+            var profile = Directory.CreateTempSubdirectory("global-alert-rendering-");
             var theme = new FluentTheme();
             var styles = Application.Current!.Styles;
             styles.Add(theme);
-            MainWindow? window = null;
             try
             {
-                window = new MainWindow { Width = 960, Height = 640 };
-                var items = window.FindControl<ItemsControl>("GlobalAlertItems")!;
-                items.ItemsSource = rows;
-                window.Show();
-                Dispatcher.UIThread.RunJobs();
-                var scroll = items.FindAncestorOfType<ScrollViewer>()!;
-                verify(window, items, scroll);
+                using var settings = new ShellAppSettings(Path.Combine(profile.FullName, "app-settings.json"));
+                var store = new SavedServerStore(Path.Combine(profile.FullName, "saved-servers.json"));
+                using var main = new MainViewModel(store, settings);
+                // A keyboard traversal can outlast the startup update delay. Keep it offline.
+                typeof(MainViewModel).GetMethod("DisposeUpdateCheck", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(main, null);
+                main.OpenGlobalAlertsCommand.Execute(null);
+                var window = new MainWindow { Width = 960, Height = 640, DataContext = main };
+                try
+                {
+                    var items = window.FindControl<ItemsControl>("GlobalAlertItems")!;
+                    items.ItemsSource = rows;
+                    window.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    verify(window, items, items.FindAncestorOfType<ScrollViewer>()!);
+                }
+                finally
+                {
+                    window.DataContext = null;
+                    window.Close();
+                }
             }
             finally
             {
-                window?.Close();
+                privacy.SetValue(null, previousSettings);
                 styles.Remove(theme);
+                profile.Delete(true);
             }
         });
 
