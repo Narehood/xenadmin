@@ -1,8 +1,33 @@
 # Astra / Astro handoff
 
-Last updated: 2026-12-14 (local date). Desktop identity, icons and installer appearance.
+Last updated 2026-12-26 (local date). WinForms Search metric polling.
 
 ## Start here
+
+### WinForms Search metric polling (2026-12-26)
+
+`QueryPanel` supplies the complete set of matching hosts and VMs on each
+refresh. `MetricUpdater` now drops removed entries, keeps the last samples
+for retained hosts and resident VMs, and distinguishes equal host references
+on different connections. Each VM still needs its resident host or the pool
+coordinator. Removals alone need no extra request. New members wake the same
+worker, even when the previous request is still running.
+
+`MetricUpdaterTests` exercise narrowing, empty results, re-expansion,
+duplicates, equal-sized swaps, connection and host replacements, migration,
+disconnects, failed requests and a scope change during a blocked response.
+Requests already in flight can finish. Their samples cannot repopulate an
+entry that was removed and then selected again.
+
+A warmed loopback run against `e1c5ec15` used 50 hosts and 5,000 VMs.
+After narrowing to one host and one VM, each pulse went from 50 GETs
+(8,500,850 response bytes) to one (170,017 bytes). Empty results went
+from 50 GETs to zero. Broad results still fetched all 50 hosts. The
+median of three narrow pulses fell from 374 to 7 ms, or from 1,121 to
+87 ms with 80 ms of synthetic delay per request. Rechecking an unchanged
+5,050-row result allocated zero bytes in both builds and took 3.35 ms
+before and 5.89 ms after. These are short Linux .NET 10 measurements
+with synthetic data. The Windows UI and live pools were not exercised.
 
 ### Icon and window-identity review follow-up (2026-12-14)
 
