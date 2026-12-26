@@ -62,6 +62,8 @@ namespace CommandLib
 
     public class Export
     {
+        private const int MaxReusablePayloadSize = 1024 * 1024;
+
         [System.Diagnostics.CodeAnalysis.SuppressMessage("csharpsquid",
             "S4790:Using weak hashing algorithms is security-sensitive",
             Justification = "Used only for checksum verification for backwards compatibility.")]
@@ -203,10 +205,9 @@ namespace CommandLib
             return new Header(bytes);
         }
 
-        private byte[] nextData(Stream input, Stream output, Action<uint> callback, uint size)
+        private byte[] nextData(Stream input, Stream output, Action<uint> callback, uint size, byte[] buffer = null)
         {
-            // Returns the next given number of bytes from the input
-            byte[] bytes = IO.unmarshal_n(input, size);
+            byte[] bytes = IO.unmarshal_n(input, size, buffer);
             callback?.Invoke(size);
             if (output != null) output.Write(bytes, 0, bytes.Length);
             return bytes;
@@ -216,6 +217,7 @@ namespace CommandLib
         {
             Hashtable recomputed_checksums = new Hashtable();
             Hashtable original_checksums = null;
+            byte[] payloadBuffer = null;
 
             try
             {
@@ -224,7 +226,9 @@ namespace CommandLib
                     Header header_data = nextHeader(input, output, callback);
                     Debug(header_data.ToString());
 
-                    byte[] bytes_data = nextData(input, output, callback, header_data.file_size);
+                    // The payload is still needed while reading its checksum, so only reuse it for the next payload.
+                    byte[] bytes_data = nextData(input, output, callback, header_data.file_size, payloadBuffer);
+                    payloadBuffer = bytes_data.Length <= MaxReusablePayloadSize ? bytes_data : null;
 
                     if (header_data.file_name.Equals("ova.xml"))
                     {

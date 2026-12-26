@@ -2129,6 +2129,13 @@ Useful paths and flows:
   references to the descriptor's actual sibling manifest/certificate are invalid
   (R06; DSP0243 §5.1 source in the remediation record). Disk/file lookups use complete IDs.
   `OvfPackageLoader` moves shell metadata loading off the UI thread.
+- Both clients use `ExportVmAction` to download XVA archives and optionally
+  verify them again. Each `CommandLib.Export.verify` call can reuse one
+  exact-size payload buffer up to 1 MiB. Larger or differently sized payloads
+  still allocate. `XvaExportTests` covers reuse, short reads, echo and progress
+  ordering, padding, cancellation, truncation and integrity failures.
+  `ReviewArchiveRegressionTests` covers optional checksum tables. These are
+  synthetic streams. Live export and restore remain untested.
 - Console: `HostedConsoleSession`, `AvaloniaRfbFramebuffer`, `RfbConsoleView`,
   and `XcpNgCenter.Rfb`. Preserve the intentional distinction between guest
   retries and host control-domain consoles (R12).
