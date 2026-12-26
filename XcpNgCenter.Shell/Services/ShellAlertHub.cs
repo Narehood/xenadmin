@@ -12,32 +12,50 @@ namespace XcpNgCenter.Shell.Services;
 /// </summary>
 public sealed class ShellAlertHub : IDisposable
 {
-    private readonly Dictionary<IXenConnection, CollectionChangeEventHandler> _handlers = new();
+    private readonly Dictionary<IXenConnection, MessageSubscription> _subscriptions =
+        new(ReferenceEqualityComparer.Instance);
     private bool _disposed;
 
     public void Attach(IXenConnection connection)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        if (_disposed || _handlers.ContainsKey(connection))
+        if (_disposed || _subscriptions.ContainsKey(connection))
             return;
 
-        CollectionChangeEventHandler handler = (_, e) => OnMessageCollectionChanged(e);
-        _handlers[connection] = handler;
-        connection.Cache.RegisterCollectionChanged<Message>(handler);
+        var subscription = new MessageSubscription();
+        _subscriptions.Add(connection, subscription);
+        // Subscribe before taking the snapshot so changes during the seed are delivered too.
+        connection.Cache.RegisterCollectionChanged<Message>(subscription.OnChanged);
+        var messages = connection.Cache.Messages.Where(ShouldShow).ToArray();
+        if (messages.Length == 0)
+            return;
 
-        // Seed alerts already present when the cache finished populating.
-        foreach (var message in connection.Cache.Messages)
-            ConsiderAdd(message);
+        var known = new HashSet<string>(messages.Length, StringComparer.Ordinal);
+        foreach (var alert in Alert.Alerts)
+            if (alert is ShellMessageAlert existing && ReferenceEquals(existing.Connection, connection))
+                known.Add(existing.Message.opaque_ref);
+
+        var added = new List<Alert>(messages.Length);
+        foreach (var message in messages)
+            if (known.Add(message.opaque_ref))
+                added.Add(ShellMessageAlert.ParseMessage(message));
+
+        if (added.Count == 1)
+            Alert.AddAlert(added[0]);
+        else if (added.Count > 1)
+            Alert.AddAlertRange(added);
     }
 
     public void Detach(IXenConnection connection)
     {
-        if (!_handlers.Remove(connection, out var handler))
+        if (!_subscriptions.Remove(connection, out var subscription))
             return;
 
+        // A reconnect can reuse the connection while old callbacks are still queued.
+        subscription.Detached = true;
         try
         {
-            connection.Cache.DeregisterCollectionChanged<Message>(handler);
+            connection.Cache.DeregisterCollectionChanged<Message>(subscription.OnChanged);
         }
         catch
         {
@@ -47,11 +65,31 @@ public sealed class ShellAlertHub : IDisposable
         Alert.RemoveAlert(a => ReferenceEquals(a.Connection, connection));
     }
 
-    private void OnMessageCollectionChanged(CollectionChangeEventArgs e)
+    private sealed class MessageSubscription
     {
-        void Apply()
+        private int _queued;
+        public bool Detached { get; set; }
+
+        public void OnChanged(object? sender, CollectionChangeEventArgs e)
         {
-            if (e.Element is not Message m)
+            // Cache notifications are serialized per collection. Don't let a UI-thread
+            // change overtake a worker's queued change for the same message reference.
+            if (Dispatcher.UIThread.CheckAccess() && Volatile.Read(ref _queued) == 0)
+                Apply(e);
+            else
+            {
+                Interlocked.Increment(ref _queued);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    Interlocked.Decrement(ref _queued);
+                    Apply(e);
+                });
+            }
+        }
+
+        private void Apply(CollectionChangeEventArgs e)
+        {
+            if (Detached || e.Element is not Message m)
                 return;
 
             if (e.Action == CollectionChangeAction.Add)
@@ -59,16 +97,13 @@ public sealed class ShellAlertHub : IDisposable
             else if (e.Action == CollectionChangeAction.Remove && !m.ShowOnGraphs())
                 ShellMessageAlert.RemoveAlert(m);
         }
-
-        if (Dispatcher.UIThread.CheckAccess())
-            Apply();
-        else
-            Dispatcher.UIThread.Post(Apply);
     }
+
+    private static bool ShouldShow(Message message) => !message.ShowOnGraphs() && !message.IsSquelched();
 
     private static void ConsiderAdd(Message m)
     {
-        if (m.ShowOnGraphs() || m.IsSquelched())
+        if (!ShouldShow(m))
             return;
 
         if (Alert.FindAlert(a => a is ShellMessageAlert sa
@@ -85,7 +120,7 @@ public sealed class ShellAlertHub : IDisposable
             return;
         _disposed = true;
 
-        foreach (var connection in _handlers.Keys.ToList())
+        foreach (var connection in _subscriptions.Keys.ToList())
             Detach(connection);
     }
 }
