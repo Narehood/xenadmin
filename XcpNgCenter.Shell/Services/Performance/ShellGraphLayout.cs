@@ -49,12 +49,19 @@ public static class ShellGraphLayout
         var gui = ShellGraphLayoutKeys.GetGuiConfig(target);
         var kind = ShellGraphLayoutKeys.ObjectKind(target);
         var uuid = ShellGraphLayoutKeys.ObjectUuid(target);
-        var saved = gui.Keys.Select(key =>
-                ShellGraphLayoutKeys.TryParse(key, out var type, out var index, out var keyKind, out var keyUuid)
-                && type == "GraphLayout" && keyKind == kind && keyUuid == uuid ? (Key: key, Index: index) : (Key: "", Index: -1))
-            .Where(entry => entry.Index >= 0).OrderBy(entry => entry.Index).ToArray();
-        if (saved.Length > 0)
-            return saved.Select(entry => new GraphLayoutDefinition(
+        // The pool stores layouts for every host and VM. Avoid splitting unrelated keys on each refresh.
+        var targetSuffix = $".{kind}.{uuid}";
+        var saved = new List<(string Key, int Index)>();
+        foreach (var key in gui.Keys)
+        {
+            if (key.StartsWith("XenCenter.GraphLayout.", StringComparison.Ordinal)
+                && key.EndsWith(targetSuffix, StringComparison.Ordinal)
+                && ShellGraphLayoutKeys.TryParse(key, out _, out var index, out _, out _))
+                saved.Add((key, index));
+        }
+
+        if (saved.Count > 0)
+            return saved.OrderBy(entry => entry.Index).Select(entry => new GraphLayoutDefinition(
                 gui.TryGetValue(ShellGraphLayoutKeys.GetGraphNameKey(entry.Index, target), out var title) && !string.IsNullOrWhiteSpace(title)
                     ? title : $"Graph {entry.Index + 1L}",
                 gui[entry.Key].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)))

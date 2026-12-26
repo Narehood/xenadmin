@@ -1502,6 +1502,17 @@ layout, failure/retry, save/close, and Cancel checks at default/minimum sizes.
 Evidence and its temporary harness are in ignored `artifacts/graph-editor-ui-probe`.
 Existing Windows ACL analyzer warnings remain; the shell builds cleanly.
 
+#### Saved graph refresh (2026-12-26)
+
+At `e1c5ec15`, every refresh split all keys in `pool.gui_config`.
+`ShellGraphLayout.Read` now checks the layout prefix and exact host or VM
+suffix before calling the canonical parser. It still scans the current keys
+on each read, so in-place edits and removals take effect immediately.
+The saved format and write path are unchanged. `GraphLayoutTests` covers
+malformed keys, numeric order, unavailable sources, fallback after removal
+and allocation growth with 2,000 unrelated keys. These fixtures use a
+synthetic pool. Live pool performance remains unverified.
+
 ### PR #50 comment follow-up (2026-09-25)
 
 The [review record](reviews/2026-09-25-pr50-review.md) maps every inline finding
