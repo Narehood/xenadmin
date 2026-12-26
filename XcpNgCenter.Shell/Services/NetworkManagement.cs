@@ -7,6 +7,15 @@ using Network = XenAPI.Network;
 
 namespace XcpNgCenter.Shell.Services;
 
+// A single set of forward references for a pool/host summary. Reverse lists can be
+// incomplete during cache updates and do not include every dependency.
+internal sealed class NetworkInterfaceLookup(ICache cache)
+{
+    public ILookup<string?, PIF> Pifs { get; } = cache.PIFs.ToLookup(p => p.network?.opaque_ref, StringComparer.Ordinal);
+    public ILookup<string?, VIF> Vifs { get; } = cache.VIFs.ToLookup(v => v.network?.opaque_ref, StringComparer.Ordinal);
+    public IReadOnlySet<string?> ClusterPifs { get; } = cache.Cluster_hosts.Select(c => c.PIF?.opaque_ref).ToHashSet(StringComparer.Ordinal);
+}
+
 /// <summary>Validation and descriptors shared by the editors and the action worker.</summary>
 public static class NetworkManagement
 {
@@ -17,26 +26,35 @@ public static class NetworkManagement
         return null;
     }
 
-    public static string? TopologyError(Network network)
+    public static string? TopologyError(Network network) => EditNetworkError(network) ?? InterfaceError(network, null);
+
+    private static string? InterfaceError(Network network, NetworkInterfaceLookup? lookup)
     {
-        if (EditNetworkError(network) is { } error) return error;
-        var pifs = Pifs(network);
-        if (pifs.Count != network.PIFs.Count) return "Network interface information is incomplete. Refresh and try again.";
-        if (pifs.Any(IsProtected)) return "Management, IP-configured, and cluster interfaces cannot be reconfigured here.";
+        var pifs = lookup?.Pifs[network.opaque_ref] ?? Pifs(network);
+        if (pifs.Count() != network.PIFs.Count) return "Network interface information is incomplete. Refresh and try again.";
+        if (pifs.Any(p => IsProtected(p, lookup?.ClusterPifs))) return "Management, IP-configured, and cluster interfaces cannot be reconfigured here.";
         if (pifs.Any(p => p.Locked)) return "A network interface is busy.";
         if (pifs.Any(p => p.IsPhysical() || p.IsBondNIC() || p.IsTunnelAccessPIF() || p.IsSriovLogicalPIF()))
             return "Physical, bond, tunnel, and SR-IOV network topology cannot be changed here.";
-        if (Vifs(network).Any(v => v.currently_attached || v.Locked))
+        if ((lookup?.Vifs[network.opaque_ref] ?? Vifs(network)).Any(v => v.currently_attached || v.Locked))
             return "Disconnect attached VM interfaces before changing the VLAN or uplink.";
         return null;
     }
 
-    public static string? RemoveNetworkError(Network network)
+    public static string? RemoveNetworkError(Network network) => RemovalErrors(network, null).Remove;
+
+    internal static (string? Edit, string? Remove) RemovalErrors(Network network, NetworkInterfaceLookup? lookup)
     {
-        if (TopologyError(network) is { } error) return error;
-        if (network.VIFs.Count > 0 || Vifs(network).Count > 0)
+        var edit = EditNetworkError(network);
+        return (edit, edit ?? InterfaceError(network, lookup) ?? DependencyError(network, lookup));
+    }
+
+    private static string? DependencyError(Network network, NetworkInterfaceLookup? lookup)
+    {
+        if (network.VIFs.Count > 0 || (lookup?.Vifs[network.opaque_ref] ?? Vifs(network)).Any())
             return "Remove or move every VM interface using this network before removing it (including stopped VMs).";
-        if (Pifs(network).Any(p => p.VLAN_slave_of.Count > 0 || p.tunnel_transport_PIF_of.Count > 0))
+        var pifs = lookup?.Pifs[network.opaque_ref] ?? Pifs(network);
+        if (pifs.Any(p => p.VLAN_slave_of.Count > 0 || p.tunnel_transport_PIF_of.Count > 0))
             return "This network is used by another VLAN or tunnel.";
         return null;
     }
@@ -53,10 +71,10 @@ public static class NetworkManagement
         return null;
     }
 
-    private static bool IsProtected(PIF pif) => pif.management || pif.disallow_unplug
+    private static bool IsProtected(PIF pif, IReadOnlySet<string?>? clusterPifs = null) => pif.management || pif.disallow_unplug
         || pif.ip_configuration_mode is ip_configuration_mode.DHCP or ip_configuration_mode.Static
         || pif.ipv6_configuration_mode is ipv6_configuration_mode.DHCP or ipv6_configuration_mode.Static or ipv6_configuration_mode.Autoconf
-        || pif.Connection.Cache.Cluster_hosts.Any(c => c.PIF.opaque_ref == pif.opaque_ref);
+        || (clusterPifs?.Contains(pif.opaque_ref) ?? pif.IsUsedByClustering());
 
     public static List<PIF> Pifs(Network network) => network.Connection.Cache.PIFs
         .Where(p => p.network.opaque_ref == network.opaque_ref).ToList();
