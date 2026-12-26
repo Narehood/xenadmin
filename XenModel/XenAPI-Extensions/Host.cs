@@ -1028,24 +1028,56 @@ namespace XenAPI
 
         private List<VM> GetVMs(String key)
         {
-            List<VM> vms = new List<VM>();
-
-            if (other_config == null || !other_config.ContainsKey(key))
+            var vms = new List<VM>();
+            var config = other_config;
+            if (config == null || !config.TryGetValue(key, out var saved) || string.IsNullOrEmpty(saved))
                 return vms;
 
-            String vmUUIDs = other_config[key];
-            if (String.IsNullOrEmpty(vmUUIDs))
+            var snapshot = Connection.Cache.VMs;
+            if (snapshot.Length == 0)
                 return vms;
 
-            foreach (String vmUUID in vmUUIDs.Split(new char[] { ',' }))
-                foreach (VM vm in Connection.Cache.VMs)
-                    if (vm.uuid == vmUUID)
+            if (saved.IndexOf(',') < 0)
+            {
+                foreach (var vm in snapshot)
+                {
+                    if (vm.uuid == saved)
                     {
-                        if (!vms.Contains(vm))
-                            vms.Add(vm);
-
+                        vms.Add(vm);
                         break;
                     }
+                }
+                return vms;
+            }
+
+            // Keep only requested UUIDs. The first cache match wins, even if its power state has changed.
+            var ids = saved.Split(',');
+            var matches = new Dictionary<string, VM>(ids.Length, StringComparer.Ordinal);
+            foreach (var id in ids)
+                matches[id] = null;
+
+            int remaining = matches.Count;
+            foreach (var vm in snapshot)
+            {
+                var uuid = vm.uuid;
+                if (uuid == null || !matches.TryGetValue(uuid, out var match) || match != null)
+                    continue;
+
+                matches[uuid] = vm;
+                if (--remaining == 0)
+                    break;
+            }
+
+            // Replay saved order and deduplicate by VM identity (XenObject.Equals compares opaque refs).
+            int matchCount = matches.Count - remaining;
+            vms.Capacity = matchCount;
+            var seen = new HashSet<string>(matchCount, StringComparer.Ordinal);
+            foreach (var id in ids)
+            {
+                var vm = matches[id];
+                if (vm != null && seen.Add(vm.opaque_ref))
+                    vms.Add(vm);
+            }
 
             return vms;
         }
