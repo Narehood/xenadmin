@@ -303,7 +303,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         foreach (var server in SavedServerInventory.Restore(SavedServers))
         {
             Servers.Add(server);
-            EnsureServerTreePlaceholder(server);
+            // The initial tree is empty and Restore yields each endpoint once.
+            InfrastructureRoots.Add(InfrastructureTreeBuilder.BuildPlaceholder(server));
         }
         if (InfrastructureRoots.Count > 0)
             SelectInfraNode(InfrastructureRoots[0]);
