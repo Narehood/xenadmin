@@ -60,6 +60,43 @@ public sealed class GlobalAlertRenderingTests(InfrastructureRenderingFixture ren
         });
     }
 
+    [Fact]
+    public Task TabAndShiftTabReachRowsBeyondTheInitiallyRealizedContainers()
+    {
+        var rows = new ObservableCollection<AlertItemRow>(
+            Enumerable.Range(0, 24).Select(i => new AlertItemRow(new TestAlert(i))));
+        return WithAlerts(rows, (window, items, scroll) =>
+        {
+            var last = rows.Count - 1;
+            Assert.Null(items.ContainerFromIndex(last));
+            Assert.True(items.ContainerFromIndex(0)!.Focus());
+            Traverse(0, last, RawInputModifiers.None);
+            Assert.True(scroll.Offset.Y > scroll.Viewport.Height);
+            Assert.Null(items.ContainerFromIndex(0));
+            Traverse(last, 0, RawInputModifiers.Shift);
+
+            void Traverse(int index, int end, RawInputModifiers modifiers)
+            {
+                // Each alert has several tab stops. Never skip an alert or leave the pane early.
+                var step = Math.Sign(end - index);
+                for (int key = 0; key < rows.Count * 5 && index != end; key++)
+                {
+                    window.KeyPressQwerty(PhysicalKey.Tab, modifiers);
+                    window.KeyReleaseQwerty(PhysicalKey.Tab, modifiers);
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    var focused = Assert.IsAssignableFrom<Control>(window.FocusManager!.GetFocusedElement());
+                    if (ReferenceEquals(rows[index], focused.DataContext))
+                        continue;
+
+                    index += step;
+                    Assert.Same(rows[index], focused.DataContext);
+                }
+                Assert.Equal(end, index);
+            }
+        });
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
