@@ -24,7 +24,9 @@ public static class BondManagement
         new("LACP (TCP/UDP ports)", bond_mode.lacp, Bond.hashing_algoritm.tcpudp_ports)
     ];
 
-    public static bool IsBondNetwork(Network network) => NetworkManagement.Pifs(network).Any(p => p.bond_master_of.Count > 0);
+    public static bool IsBondNetwork(Network network) => IsBondNetwork(NetworkManagement.Pifs(network));
+
+    internal static bool IsBondNetwork(IEnumerable<PIF> pifs) => pifs.Any(p => p.IsBondNIC());
 
     public static IReadOnlyList<PIF> Candidates(IXenConnection connection)
     {

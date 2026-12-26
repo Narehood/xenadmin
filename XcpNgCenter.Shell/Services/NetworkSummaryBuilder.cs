@@ -44,6 +44,9 @@ public static class NetworkSummaryBuilder
             .OrderBy(n => Helpers.GetName(n), StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        // Other detail tabs build this summary too. Only index the pool when a row
+        // actually binds, and share the index only within this refresh.
+        var interfaces = new Lazy<NetworkInterfaceLookup>(() => new(conn.Cache));
         var networkRows = networks.Select(network =>
         {
             var pif = Helpers.FindPIF(network, host);
@@ -63,7 +66,10 @@ public static class NetworkSummaryBuilder
                 $"{nic} · VLAN {vlan}",
                 $"{link} · {auto}",
                 mtu == "—" ? "MTU —" : $"MTU {mtu}",
-                mac, network, string.Join(", ", network.tags));
+                mac, network, string.Join(", ", network.tags))
+            {
+                DisplayActions = new(() => BuildActions(network, interfaces.Value))
+            };
         }).ToList();
 
         var mgmtRows = CollectManagementPifs(conn, host)
@@ -90,6 +96,15 @@ public static class NetworkSummaryBuilder
         };
 
         return new NetworkSummary(totals, networkRows, mgmtRows);
+    }
+
+    private static NetworkItemRow.ActionState BuildActions(XenAPI.Network network, NetworkInterfaceLookup interfaces)
+    {
+        var isBond = BondManagement.IsBondNetwork(interfaces.Pifs[network.opaque_ref]);
+        var (editError, removeError) = network.IsSriov()
+            ? (NetworkManagement.EditNetworkError(network), SriovNetworkManagement.RemovalError(network))
+            : NetworkManagement.RemovalErrors(network, interfaces);
+        return new(editError, removeError, isBond, isBond ? BondManagement.ExistingError(network) : null);
     }
 
     private static NetworkSummary BuildVm(IXenConnection conn, VM? vm)
@@ -149,20 +164,10 @@ public static class NetworkSummaryBuilder
                 .ThenBy(h => Helpers.GetName(h), StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-        var rows = new List<PIF>();
-        foreach (var h in hosts)
-        {
-            foreach (var pif in conn.Cache.PIFs ?? Array.Empty<PIF>())
-            {
-                if (pif == null || pif.host != h.opaque_ref)
-                    continue;
-                if (!pif.IsManagementInterface(ShowHidden))
-                    continue;
-                rows.Add(pif);
-            }
-        }
-
-        return rows;
+        var byHost = (conn.Cache.PIFs ?? Array.Empty<PIF>())
+            .Where(p => p != null && (host == null || p.host == host.opaque_ref) && p.IsManagementInterface(ShowHidden))
+            .ToLookup(p => p.host?.opaque_ref, StringComparer.Ordinal);
+        return hosts.SelectMany(h => byHost[h.opaque_ref]).ToList();
     }
 
     private static Host? FindHost(IXenConnection conn, string? opaqueRef)
