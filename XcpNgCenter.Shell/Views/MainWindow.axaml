@@ -1373,7 +1373,12 @@
                         <TextBlock Text="No actions yet. Power, create, and storage operations appear here."
                                    Foreground="{DynamicResource Brush.TextMuted}"
                                    IsVisible="{Binding !HasActionLogRows}" />
-                        <ItemsControl ItemsSource="{Binding ActionLogRows}">
+                        <controls:ActionLogList ItemsSource="{Binding ActionLogRows}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <VirtualizingStackPanel CacheLength="0.5" />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
                           <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:ActionLogRow">
                               <Border BorderBrush="{DynamicResource Brush.StrokeSubtle}"
@@ -1434,7 +1439,7 @@
                               </Border>
                             </DataTemplate>
                           </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                        </controls:ActionLogList>
                       </StackPanel>
                     </ScrollViewer>
                   </Grid>
