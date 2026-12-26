@@ -2303,6 +2303,25 @@ records inputs and outcomes so future agents can recreate meaningful tests even
 after temporary files disappear. Do not run file-deletion reproductions against
 real appliances or credentials.
 
+### Browsing plain OVA files (2026-12-26, R10 follow-up)
+
+Both import clients use `TarPackage.Metadata` for discovery. On seekable plain
+USTAR archives with ordinary files it checks SharpZipLib headers and padded
+64-bit bounds, then seeks past payloads. Only a complete scan updates the
+package directory. Missing metadata can still trigger another pass, including
+when the manifest or certificate precedes the first descriptor. Gzip and
+non-seekable inputs stream as before. Extension records, links, directories,
+ambiguous names and selected metadata over 4 MiB use a fresh streaming reader.
+Manifest verification and extraction still open the full archive separately.
+
+`XenCenterLib.Tests/OvaMetadataTests.cs` covers read counts, large offsets,
+short reads, cancellation, fallback, corrupt or truncated input, sibling
+selection and disk changes after verification. The follow-up to `86575dda3`
+also tests a direct byte read before descriptor lookup and verifies that
+SharpZipLib rejects a negative binary size before the first payload seek.
+Test fixtures are synthetic.
+Slow network shares and native Windows desktop behavior need separate checks.
+
 ## Remediation verification and next work
 
 The [remediation record](reviews/2026-09-07-remediation.md) maps R01–R13 to source

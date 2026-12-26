@@ -241,12 +241,11 @@ namespace XenOvf
     /// <summary>
     /// OVA package (may additionally be compressed), i.e. Appliance in the form of a tape archive (tar).
     /// </summary>
-    internal class TarPackage : Package
+    internal partial class TarPackage : Package
     {
         private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
 
-        private readonly Dictionary<string, byte[]> _DirectoryCache = new Dictionary<string, byte[]>();
-        private string _DescriptorFileName;
+        private Metadata _metadata;
 
         private Stream _tarStream;
         private ArchiveIterator _archiveIterator;
@@ -269,17 +268,17 @@ namespace XenOvf
         {
             get
             {
-                if (_DescriptorFileName == null)
+                if (_metadata?.Descriptor == null)
                     Load();
-                return _DescriptorFileName;
+                return _metadata.Descriptor;
             }
         }
 
         protected override byte[] ReadAllBytes(string fileName)
         {
-            if (!_DirectoryCache.TryGetValue(fileName, out byte[] buffer) || buffer == null)
+            if (_metadata == null || !_metadata.Files.TryGetValue(fileName, out byte[] buffer) || buffer == null)
                 Load();
-            return _DirectoryCache.TryGetValue(fileName, out buffer) ? buffer : null;
+            return _metadata.Files.TryGetValue(fileName, out buffer) ? buffer : null;
         }
 
         protected override string ReadAllText(string fileName)
@@ -293,55 +292,16 @@ namespace XenOvf
                 return reader.ReadToEnd();
         }
 
-        /// <summary>
-        /// Load metadata files from an OVA package. Rules:
-        /// - Load the first file name with an ovf extension as the package descriptor
-        /// - Load the first manifest or certificate file that has the same base name as the descriptor
-        /// - Do not load any other files
-        /// In most cases the ovf file is first in the package, so all metadata files
-        /// can be read in one go. Otherwise, the package will have to be searched more times.
-        /// </summary>
         private void Load()
         {
-            try
-            {
-                Open();
+            ReadCancellationToken.ThrowIfCancellationRequested();
+            Metadata next;
+            using (var input = new CancellableReadStream(File.OpenRead(PackageSourceFile), ReadCancellationToken))
+                next = Metadata.Read(input, _tarType, _metadata);
 
-                while (_archiveIterator.HasNext())
-                {
-                    var fileName = _archiveIterator.CurrentFileName();
-                    var extension = Path.GetExtension(fileName);
-                    // Ordinary resources may also use .mf or .cert. Cache their presence
-                    // without reading large payloads as package metadata.
-                    if (!_DirectoryCache.ContainsKey(fileName))
-                        _DirectoryCache.Add(fileName, null);
-
-                    if (_DescriptorFileName == null && string.Compare(extension, OVF_EXT, true) == 0)
-                    {
-                        _DescriptorFileName = fileName;
-                    }
-                    else if (string.Compare(extension, MANIFEST_EXT, true) == 0)
-                    {
-                        if (_DescriptorFileName == null || !SamePackagePath(fileName, ManifestFileName))
-                            continue;
-                        fileName = ManifestFileName;
-                    }
-                    else if (string.Compare(extension, CERTIFICATE_EXT, true) == 0)
-                    {
-                        if (_DescriptorFileName == null || !SamePackagePath(fileName, CertificateFileName))
-                            continue;
-                        fileName = CertificateFileName;
-                    }
-                    else
-                        continue;
-
-                    _DirectoryCache[fileName] = ReadAllBytes();
-                }
-            }
-            finally
-            {
-                Close();
-            }
+            // Never expose part of a cancelled or failed scan, even on a retry.
+            ReadCancellationToken.ThrowIfCancellationRequested();
+            _metadata = next;
         }
 
         /// <summary>
@@ -445,20 +405,11 @@ namespace XenOvf
         {
             try
             {
-                return DescriptorFileName != null && _DirectoryCache.ContainsKey(fileName);
+                return DescriptorFileName != null && _metadata.Files.ContainsKey(fileName);
             }
             catch
             {
                 return false;
-            }
-        }
-
-        private byte[] ReadAllBytes()
-        {
-            using (var ms = new MemoryStream())
-            {
-                _archiveIterator.ExtractCurrentFile(ms, null);
-                return ms.Length > 0 ? ms.ToArray() : null;
             }
         }
     }
