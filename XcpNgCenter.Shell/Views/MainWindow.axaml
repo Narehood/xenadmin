@@ -696,6 +696,11 @@
                                  IsVisible="{Binding HasStorageItems}" />
 
                       <ItemsControl ItemsSource="{Binding StorageItems}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <VirtualizingStackPanel />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                           <DataTemplate x:DataType="vm:StorageItemRow">
                             <Border BorderBrush="{DynamicResource Brush.StrokeSubtle}"
