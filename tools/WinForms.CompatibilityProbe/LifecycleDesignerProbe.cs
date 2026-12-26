@@ -64,6 +64,7 @@ internal sealed partial class LifecycleDesignerProbe(Assembly assembly)
         foreach (var typeName in new[] { "InstallCertificateDialog", "ResolvingSubjectsDialog" })
             RunCase(typeName, () => CheckIdleActionDialogClose(typeName));
         RunCase("Folder registry cleanup", CheckFolderClose);
+        RunCase("Folder drag and drop", CheckFolderDragAndDrop);
         RunCase("Connection registry cleanup", CheckConnectionClose);
         RunCase("Wizard close events", CheckWizardClose);
         RunCase("Owner focus shutdown guards", CheckOwnerFocus);

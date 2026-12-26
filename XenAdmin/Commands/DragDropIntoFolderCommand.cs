@@ -28,6 +28,7 @@
  * SUCH DAMAGE.
  */
 
+using System;
 using System.Collections.Generic;
 using XenAdmin.Controls;
 using XenAdmin.Model;
@@ -50,29 +51,27 @@ namespace XenAdmin.Commands
         {
             Folder targetFolder = GetTargetNodeAncestorAsXenObjectOrGroupingTag<Folder>();
 
-            return targetFolder != null && 
-                GetDraggedItemsAsXenObjects<IXenObject>().Count > 0 && 
-                DraggedObjectsAreValid();
+            if (targetFolder == null)
+                return false;
+
+            var draggedItems = GetDraggedItemsAsXenObjects<IXenObject>();
+            // Folder restrictions apply even to items that would be filtered out of the move.
+            if (draggedItems.Count == 0 || !DraggedObjectsAreValid(targetFolder, draggedItems))
+                return false;
+
+            RemoveCurrentMembers(targetFolder, draggedItems);
+            return draggedItems.Count > 0;
         }
 
         public override VirtualTreeNode HighlightNode => GetTargetNodeAncestor<Folder>();
 
-        private bool DraggedObjectsAreValid()
+        private static bool DraggedObjectsAreValid(Folder targetFolder, List<IXenObject> draggedItems)
         {
-            Folder targetFolder = GetTargetNodeAncestorAsXenObjectOrGroupingTag<Folder>();
-            List<IXenObject> draggedItems = GetDraggedItemsAsXenObjects<IXenObject>();
-
             // all selected folders must have the same parent
             string commonParent = null;
             foreach (IXenObject obj in draggedItems)
             {
                 Folder folder = obj as Folder;
-
-                // if all items are already in the target folder then cancel.
-                if (GetItemsNotAlreadyInTargetFolder().Count == 0)
-                {
-                    return false;
-                }
 
                 // can't drag non-folder items to the root folder
                 if (targetFolder.IsRootFolder && !(obj is Folder))
@@ -95,7 +94,8 @@ namespace XenAdmin.Commands
                     }
 
                     // can't drag to direct parent
-                    if (targetFolder.opaque_ref == Folders.GetParent(folder.opaque_ref))
+                    string parent = Folders.GetParent(folder.opaque_ref);
+                    if (targetFolder.opaque_ref == parent)
                     {
                         return false;
                     }
@@ -105,8 +105,6 @@ namespace XenAdmin.Commands
                     {
                         return false;
                     }
-
-                    string parent = Folders.GetParent(folder.opaque_ref);
 
                     // all folders must have same parent folder
                     if (commonParent != null && parent != commonParent)
@@ -119,53 +117,71 @@ namespace XenAdmin.Commands
             return true;
         }
 
-        /// <summary>
-        /// Gets the items to be moved. Any items which are already in the target folder won't be added to the returned list.
-        /// </summary>
-        private List<IXenObject> GetItemsNotAlreadyInTargetFolder()
+        private static void RemoveCurrentMembers(Folder targetFolder, List<IXenObject> draggedItems)
         {
-            List<IXenObject> output = new List<IXenObject>();
-            Folder targetFolder = GetTargetNodeAncestorAsXenObjectOrGroupingTag<Folder>();
-            
-            foreach (IXenObject draggedItem in GetDraggedItemsAsXenObjects<IXenObject>())
-            {
-                bool valid = true;
+            // XenObjects copies the entire folder. Take one fresh snapshot per validation or drop.
+            var members = targetFolder.XenObjects;
+            if (members.Length == 0)
+                return;
 
-                // check obj isn't already in target-folder
-                foreach (IXenObject objectAlreadyInTargetFolder in targetFolder.XenObjects)
+            // For small drags, direct comparisons cost less than hashing every member's reference.
+            const int directScanLimit = 8;
+            if (draggedItems.Count <= directScanLimit)
+            {
+                for (int i = draggedItems.Count - 1; i >= 0; i--)
                 {
-                    if (draggedItem.opaque_ref == objectAlreadyInTargetFolder.opaque_ref)
+                    string reference = draggedItems[i].opaque_ref;
+                    foreach (var member in members)
                     {
-                        valid = false;
-                        break;
+                        if (member.opaque_ref == reference)
+                        {
+                            draggedItems.RemoveAt(i);
+                            break;
+                        }
                     }
                 }
+                return;
+            }
 
-                if (valid)
+            // Index the selection, which can be much smaller than the target folder.
+            var missing = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in draggedItems)
+                missing.Add(item.opaque_ref);
+
+            foreach (var member in members)
+            {
+                if (missing.Remove(member.opaque_ref) && missing.Count == 0)
                 {
-                    output.Add(draggedItem);
+                    draggedItems.Clear();
+                    return;
                 }
             }
 
-            return output;
+            // Keep the original order and any repeated occurrences of eligible items.
+            draggedItems.RemoveAll(item => !missing.Contains(item.opaque_ref));
         }
 
-        protected override void RunCore()
+        private List<IXenObject> PrepareDrop(Folder targetFolder)
         {
-            Folder targetFolder = GetTargetNodeAncestorAsXenObjectOrGroupingTag<Folder>();
+            var items = GetDraggedItemsAsXenObjects<IXenObject>();
+            RemoveCurrentMembers(targetFolder, items);
 
             if (DraggedNodes != null)
             {
                 foreach (VirtualTreeNode draggedNode in DraggedNodes)
                 {
-                    if (GetItemsNotAlreadyInTargetFolder().Contains((IXenObject)draggedNode.Tag))
-                    {
+                    if (draggedNode.Tag is Folder folder && items.Contains(folder))
                         GreyAll(draggedNode);
-                    }
                 }
             }
 
-            new MoveToFolderAction(GetItemsNotAlreadyInTargetFolder(), targetFolder).RunAsync();
+            return items;
+        }
+
+        protected override void RunCore()
+        {
+            Folder targetFolder = GetTargetNodeAncestorAsXenObjectOrGroupingTag<Folder>();
+            new MoveToFolderAction(PrepareDrop(targetFolder), targetFolder).RunAsync();
 
             // need to now wait until the operation has finished... then we can expand the node.
             ThreadPool.QueueUserWorkItem(delegate
