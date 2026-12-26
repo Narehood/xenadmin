@@ -1000,6 +1000,22 @@ retains all samples and limitations. Windows CI and platform acceptance now run
 the inventory layout probe. Live event streams, detail-pane costs, fully expanded
 large trees and physical desktop responsiveness remain acceptance work.
 
+### Host maintenance VM lookup follow-up (2026-12-26)
+
+At `e1c5ec15`, reading 250 saved UUIDs from three lists copied the 5,000-VM
+cache 250 times. `Host.GetVMs` now takes one fresh snapshot per nonempty list,
+or three copies in that example. It scans directly for a single ID. Longer
+lists keep the first ordinal match for each requested UUID, then return VMs
+in saved order, deduplicated by opaque reference. The save path still sees
+the unfiltered lists. Power-state checks and both clients' residency checks
+remain at their existing call sites.
+
+`HostMaintenanceVmTests` covers allocation growth with unrelated VMs,
+empty and missing entries, duplicate identities, changed power states,
+migration, replacement and disconnect. Snapshots contain mutable VM objects.
+The offline checks do not exercise concurrent event delivery, a live pool,
+the desktop confirmation dialogs or actual migrations.
+
 ### WinForms designer audit completion (2026-10-01)
 
 Implementation: `c26bd791e`, submitted as
