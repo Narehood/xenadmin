@@ -32,7 +32,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
-using System.Linq;
 using System.Threading;
 using System.Xml;
 using XenAPI;
@@ -274,7 +273,7 @@ namespace XenAdmin.Controls.CustomDataGraph
         }
 
         private void Get(ArchiveInterval interval, Func<ArchiveInterval, IXenObject, Uri> uriBuilder,
-            Action<XmlReader, IXenObject> readerMethod, IXenObject xenObject)
+            Action<XmlReader, RrdLegend> readerMethod, IXenObject xenObject)
         {
             try
             {
@@ -287,9 +286,10 @@ namespace XenAdmin.Controls.CustomDataGraph
                     using (var reader = XmlReader.Create(stream))
                     {
                         _setsAdded = new List<DataSet>();
+                        var legend = new RrdLegend(xenObject);
                         while (reader.Read() && !RequestedCancellation)
                         {
-                            readerMethod(reader, xenObject);
+                            readerMethod(reader, legend);
                         }
                     }
                 }
@@ -380,7 +380,7 @@ namespace XenAdmin.Controls.CustomDataGraph
 
         #region Data fetcher methods
 
-        private void RRD_Full_InspectCurrentNode(XmlReader reader, IXenObject xmo)
+        private void RRD_Full_InspectCurrentNode(XmlReader reader, RrdLegend legend)
         {
             switch (reader.NodeType)
             {
@@ -408,7 +408,7 @@ namespace XenAdmin.Controls.CustomDataGraph
 
                         var i = GetArchiveIntervalFromFiveSecs(_currentInterval);
                         if (i != ArchiveInterval.None)
-                            Archives[i].CopyLoad(_setsAdded, _dataSources);
+                            Archives[i].CopyLoad(_setsAdded, _dataSources, legend);
 
                         foreach (var set in _setsAdded)
                             set.Points.Clear();
@@ -427,7 +427,7 @@ namespace XenAdmin.Controls.CustomDataGraph
                 case "name":
                 {
                     var str = reader.ReadContentAsString();
-                    _setsAdded.Add(new DataSet(xmo, false, str, _dataSources));
+                    _setsAdded.Add(new DataSet(legend.Target, false, str, _dataSources, legend));
                     break;
                 }
                 case "step":
@@ -481,7 +481,7 @@ namespace XenAdmin.Controls.CustomDataGraph
             }
         }
 
-        private void RRD_Update_InspectCurrentNode(XmlReader reader, IXenObject xo)
+        private void RRD_Update_InspectCurrentNode(XmlReader reader, RrdLegend legend)
         {
             if (reader.NodeType == XmlNodeType.Element)
             {
@@ -498,29 +498,11 @@ namespace XenAdmin.Controls.CustomDataGraph
             if (_lastNode == "entry")
             {
                 var str = reader.ReadContentAsString();
-                DataSet set = null;
-
-                if (DataSet.ParseId(str, out var objType, out var objUuid, out var dataSourceName))
-                {
-                    if (objType == "host")
-                    {
-                        var host = xo.Connection.Cache.Hosts.FirstOrDefault(h => h.uuid == objUuid);
-                        if (host != null)
-                            set = new DataSet(host, (xo as Host)?.uuid != objUuid, dataSourceName, _dataSources);
-                    }
-
-                    if (objType == "vm")
-                    {
-                        var vm = xo.Connection.Cache.VMs.FirstOrDefault(v => v.uuid == objUuid);
-                        if (vm != null)
-                            set = new DataSet(vm, (xo as VM)?.uuid != objUuid, dataSourceName, _dataSources);
-                    }
-                }
-
-                if (set == null)
-                    set = new DataSet(null, true, str, _dataSources);
-
-                _setsAdded.Add(set);
+                if (DataSet.ParseId(str, out var objType, out var objUuid, out var dataSourceName)
+                    && legend.Resolve(objType, objUuid, out var hide) is IXenObject owner)
+                    _setsAdded.Add(new DataSet(owner, hide, dataSourceName, _dataSources, legend));
+                else
+                    _setsAdded.Add(new DataSet(null, true, str, _dataSources));
             }
             else if (_lastNode == "t")
             {

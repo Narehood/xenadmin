@@ -264,26 +264,27 @@ public sealed class GraphHistoryTests
     }
 
     private static Task ReadFullDump(ShellRrdMaintainer maintainer, string xml)
-        => InspectXml(maintainer, xml, "RrdFullInspect");
+        => InspectXml(maintainer, xml, maintainer.RrdFullInspect);
 
     private static Task<List<RrdSeries>?> ReadUpdate(ShellRrdMaintainer maintainer, DateTime time, int value)
         => InspectXml(maintainer,
             $"<xport><meta><legend><entry>AVERAGE:{SeriesId}</entry></legend></meta><data><row>"
             + $"<t>{new DateTimeOffset(time).ToUnixTimeSeconds()}</t><v>{value}</v></row></data></xport>",
-            "RrdUpdateInspect");
+            maintainer.RrdUpdateInspect);
 
-    private static async Task<List<RrdSeries>?> InspectXml(ShellRrdMaintainer maintainer, string xml, string method)
+    private static async Task<List<RrdSeries>?> InspectXml(ShellRrdMaintainer maintainer, string xml,
+        Func<XmlReader, RrdLegend, Task> inspect)
     {
         // Exercise the production streaming inspector without connecting to a server.
         var type = typeof(ShellRrdMaintainer);
         var series = new List<RrdSeries>();
         type.GetField("_setsAdded", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(maintainer, series);
-        var inspect = type.GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var legend = new RrdLegend(maintainer.XenObject);
         using var input = new StringReader(xml);
         using var reader = XmlReader.Create(input, new XmlReaderSettings { Async = true });
         while (await reader.ReadAsync())
-            await (Task)inspect.Invoke(maintainer, [reader, maintainer.XenObject])!;
+            await inspect(reader, legend);
         return series;
     }
 
