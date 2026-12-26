@@ -37,6 +37,82 @@ public sealed class GraphLayoutTests
         Assert.Equal(layout.SelectMany(graph => graph.DataSourceLeaves), reloaded.SelectMany(graph => graph.DataSourceLeaves));
     }
 
+    [Fact]
+    public void ReadOrdersOnlyCanonicalLayoutsForTheSelectedVm()
+    {
+        var f = new Fixture();
+        f.Pool.gui_config = new()
+        {
+            ["XenCenter.GraphLayout.2147483647.vm.vm-uuid"] = "removed",
+            ["XenCenter.GraphName.2147483647.vm.vm-uuid"] = " ",
+            ["XenCenter.GraphLayout.10.vm.vm-uuid"] = "cpu1",
+            ["XenCenter.GraphName.10.vm.vm-uuid"] = "Ten",
+            ["XenCenter.GraphLayout.2.vm.vm-uuid"] = " missing , , cpu0 ",
+            ["XenCenter.GraphName.2.vm.VM-UUID"] = "Wrong case",
+            ["XenCenter.GraphName.1.vm.vm-uuid"] = "Orphan",
+            ["XenCenter.graphlayout.0.vm.vm-uuid"] = "wrong-prefix",
+            ["XenCenter.GraphLayout.0.host.vm-uuid"] = "wrong-kind",
+            ["XenCenter.GraphLayout.0.vm.VM-UUID"] = "wrong-case",
+            ["XenCenter.GraphLayout.0.vm.other-vm-uuid"] = "other",
+            ["XenCenter.GraphLayout.0.vm.other.vm.vm-uuid"] = "extra-parts",
+            ["XenCenter.GraphLayout.01.vm.vm-uuid"] = "padded",
+            ["XenCenter.GraphLayout.+1.vm.vm-uuid"] = "signed",
+            ["XenCenter.GraphLayout.2147483648.vm.vm-uuid"] = "overflow"
+        };
+
+        var layout = ShellGraphLayout.Read(f.Vm, null);
+
+        Assert.Equal(new[] { "Graph 3", "Ten", "Graph 2147483648" }, layout.Select(graph => graph.Title));
+        Assert.Equal(new[] { "missing", "cpu0" }, layout[0].DataSourceLeaves);
+        Assert.Equal("removed", Assert.Single(layout[2].DataSourceLeaves));
+    }
+
+    [Fact]
+    public void ReadReflectsInPlaceLayoutChangesAndRemoval()
+    {
+        var f = new Fixture();
+        using var maintainer = new ShellRrdMaintainer(f.Vm, action => action());
+        Merge(maintainer, "vm:vm-uuid:cpu0", "cpu0", "0.2", "(fraction)");
+        f.Save("Original", ["cpu0"], f.Vm);
+        Assert.Equal("Original", Assert.Single(ShellGraphLayout.Read(f.Vm, maintainer)).Title);
+
+        f.Save("Changed", ["missing", "cpu0"], f.Vm);
+        var changed = Assert.Single(ShellGraphLayout.Read(f.Vm, maintainer));
+        Assert.Equal("Changed", changed.Title);
+        Assert.Equal(new[] { "missing", "cpu0" }, changed.DataSourceLeaves);
+
+        f.Pool.gui_config.Remove(ShellGraphLayoutKeys.GetLayoutKey(0, f.Vm));
+        var fallback = Assert.Single(ShellGraphLayout.Read(f.Vm, maintainer));
+        Assert.Equal("CPU", fallback.Title);
+        Assert.Equal("cpu0", Assert.Single(fallback.DataSourceLeaves));
+    }
+
+    [Fact]
+    public void ReadingOneLayoutDoesNotAllocateForOtherVms()
+    {
+        var f = new Fixture();
+        f.Save("Selected", ["cpu0"], f.Vm);
+        long ReadBytes()
+        {
+            ShellGraphLayout.Read(f.Vm, null);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            ShellGraphLayout.Read(f.Vm, null);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+
+        var small = ReadBytes();
+        for (var i = 0; i < 1000; i++)
+        {
+            f.Pool.gui_config[$"XenCenter.GraphLayout.0.vm.other-{i}"] = "cpu1";
+            f.Pool.gui_config[$"XenCenter.GraphName.0.vm.other-{i}"] = "Other";
+        }
+        var large = ReadBytes();
+
+        // Leave room for incidental runtime allocations, but not 2,000 split keys.
+        Assert.True(large <= small + 32 * 1024, $"Layout allocations grew from {small} to {large} bytes.");
+        Assert.Equal("Selected", Assert.Single(ShellGraphLayout.Read(f.Vm, null)).Title);
+    }
+
     [Theory]
     [InlineData("XenCenter.GraphLayout.0.host.host-uuid", true)]
     [InlineData("XenCenter.GraphName.2147483647.host.host-uuid", true)]
