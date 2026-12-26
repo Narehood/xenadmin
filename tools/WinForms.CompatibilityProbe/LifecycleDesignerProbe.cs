@@ -37,6 +37,7 @@ internal sealed partial class LifecycleDesignerProbe(Assembly assembly)
         RunCase("Tree designer values", () => CheckDesignerValues("CustomTreeView",
             ("NodeIndent", 5), ("ShowCheckboxes", false), ("ShowDescription", false),
             ("ShowImages", true), ("ShowRootLines", false), ("RootAlwaysExpanded", true)));
+        RunCase("Virtual tree persistence", CheckTreePersistence);
         RunCase("Panel designer values", () => CheckDesignerValues("FlickerFreePanel",
             ("BorderWidth", 3), ("BorderColor", Color.Red)));
         RunCase("Pool/host picker designer values", () => CheckDesignerValues("PoolHostPicker",

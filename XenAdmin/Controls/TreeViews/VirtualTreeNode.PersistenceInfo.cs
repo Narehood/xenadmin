@@ -45,29 +45,68 @@ namespace XenAdmin.Controls
             public VirtualTreeNode Node { get; private set; }
             public object Tag { get; private set; }
 
-            public PersistenceInfo(VirtualTreeNode node)
+            public PersistenceInfo(VirtualTreeNode node) : this(node, false)
+            {
+            }
+
+            private PersistenceInfo(VirtualTreeNode node, bool unique)
             {
                 Util.ThrowIfParameterNull(node, "node");
 
                 Node = node;
-                Path = new ReadOnlyCollection<object>(GetPath(node));
-                
-                var maxSubTree = MaximalSubTree(node, node.Tag);
-                PathToMaximalSubTree = new ReadOnlyCollection<object>(maxSubTree == null ? new List<object>() : GetPath(maxSubTree));
-                
                 Tag = node.Tag;
+                Path = GetPath(node);
+                PathToMaximalSubTree = GetPath(unique ? null : MaximalSubTree(node, Tag));
             }
 
-            private static List<object> GetPath(VirtualTreeNode node)
+            internal static ReadOnlyCollection<object> GetPath(VirtualTreeNode node)
             {
                 var path = new List<object>();
-
-                if (node.Tag != null && node.Parent != null)
-                    path.Add(node.Tag);
-
-                path.AddRange(new List<VirtualTreeNode>(node.Ancestors).FindAll(o => o.Parent != null).ConvertAll(n => n.Tag).FindAll(o => o != null));
+                for (; node?.Parent != null; node = node.Parent)
+                {
+                    if (node.Tag != null)
+                        path.Add(node.Tag);
+                }
                 path.Reverse();
-                return path;
+                return path.AsReadOnly();
+            }
+
+            internal static List<PersistenceInfo> Capture(VirtualTreeView tree, List<VirtualTreeNode> nodes)
+            {
+                if (nodes.Count <= 1)
+                    return nodes.ConvertAll(node => node.GetPersistenceInfo());
+
+                // A tag seen only on the captured node can be found from the root (empty path).
+                // Track just the requested references, for this snapshot of the virtual tree.
+                var unique = new Dictionary<object, VirtualTreeNode>(nodes.Count, ReferenceEqualityComparer.Instance);
+                foreach (var node in nodes)
+                {
+                    if (node.Tag != null)
+                        unique[node.Tag] = null;
+                }
+
+                FindUniqueTags(tree.Nodes, unique);
+                return nodes.ConvertAll(node => new PersistenceInfo(node,
+                    node.Tag != null && unique.TryGetValue(node.Tag, out var only) && ReferenceEquals(only, node)));
+            }
+
+            private static void FindUniqueTags(VirtualTreeView.VirtualTreeNodeCollection nodes,
+                Dictionary<object, VirtualTreeNode> unique)
+            {
+                for (int i = 0; i < nodes.Count && unique.Count > 0; i++)
+                {
+                    var node = nodes[i];
+                    if (node.Tag != null && unique.TryGetValue(node.Tag, out var first))
+                    {
+                        if (first == null)
+                            unique[node.Tag] = node;
+                        else
+                            unique.Remove(node.Tag);
+                    }
+
+                    if (node.Nodes.Count > 0)
+                        FindUniqueTags(node.Nodes, unique);
+                }
             }
 
             /// <summary>
@@ -86,7 +125,7 @@ namespace XenAdmin.Controls
                     if (sibling == me)
                         continue;
 
-                    if (ObjectExistsUnder(o, sibling))
+                    if (sibling.Nodes.Count > 0 && ObjectExistsUnder(o, sibling))
                         return me;
                 }
 
@@ -95,12 +134,13 @@ namespace XenAdmin.Controls
 
             private bool ObjectExistsUnder(Object o, VirtualTreeNode parent)
             {
-                foreach (VirtualTreeNode child in parent.Nodes)
+                for (int i = 0; i < parent.Nodes.Count; i++)
                 {
+                    var child = parent.Nodes[i];
                     if (child.Tag == o)
                         return true;
 
-                    if (ObjectExistsUnder(o, child))
+                    if (child.Nodes.Count > 0 && ObjectExistsUnder(o, child))
                         return true;
                 }
 
@@ -125,18 +165,12 @@ namespace XenAdmin.Controls
 
             public bool Equals(PersistenceInfo other)
             {
-                if (other != null)
-                {
-                    if (Tag == null && other.Tag == null)
-                    {
-                        return true;
-                    }
-                    else if (Tag != null && other.Tag != null && Tag.Equals(other.Tag))
-                    {
-                        return true;
-                    }
-                }
-                return false;
+                return other != null && MatchesTag(other.Tag);
+            }
+
+            internal bool MatchesTag(object tag)
+            {
+                return Tag == null ? tag == null : tag != null && Tag.Equals(tag);
             }
 
             #endregion

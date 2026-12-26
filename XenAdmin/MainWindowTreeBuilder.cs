@@ -223,11 +223,18 @@ namespace XenAdmin
                 var list = AssignList(_lastSearchMode);
                 list.Clear();
 
+                List<VirtualTreeNode> expanded = null;
                 foreach (var node in _treeView.AllNodes)
                 {
                     if (node.Tag != null && node.Parent != null && node.IsExpanded)
-                        list.Add(node.GetPersistenceInfo());
+                    {
+                        expanded ??= new List<VirtualTreeNode>();
+                        expanded.Add(node);
+                    }
                 }
+
+                if (expanded != null)
+                    list.AddRange(VirtualTreeNode.PersistenceInfo.Capture(_treeView, expanded));
             }
 
             // persist the expansion state of the root node separately - it's a special case as its
