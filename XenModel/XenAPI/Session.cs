@@ -241,22 +241,38 @@ namespace XenAPI
             if (APIVersion < API_Version.API_1_7)
                 return;
 
-            // allRoles will contain every role on the server, permissions contains the subset of those that are available to this session.
             Permissions = Session.get_rbac_permissions(this, opaque_ref);
-            Dictionary<XenRef<Role>, Role> allRoles = Role.get_all_records(this);
-            // every Role object is either a single api call (a permission) or has subroles and contains permissions through its descendants.
-            // We take out the parent Roles (VM-Admin etc.) into the Session.Roles field
-            foreach (string s in Permissions)
+            var allRoles = Role.get_all_records(this);
+            if (Permissions.Length == 0)
+                return;
+
+            // Index the first composite role per label as we go. Stop at each match as before,
+            // so a malformed later record only fails a search that actually reaches it.
+            // The tuple key preserves ordinal string equality and allows a null label.
+            var firstByLabel = new Dictionary<ValueTuple<string>, XenRef<Role>>();
+            using (var records = allRoles.GetEnumerator())
             {
-                foreach (XenRef<Role> xr in allRoles.Keys)
+                foreach (string permission in Permissions)
                 {
-                    Role r = allRoles[xr];
-                    if (r.subroles.Count > 0 && r.name_label == s)
+                    var key = ValueTuple.Create(permission);
+                    XenRef<Role> match;
+                    while (!firstByLabel.TryGetValue(key, out match) && records.MoveNext())
                     {
-                        r.opaque_ref = xr.opaque_ref;
-                        roles.Add(r);
-                        break;
+                        var entry = records.Current;
+                        if (entry.Value.subroles.Count == 0)
+                            continue;
+
+                        var label = ValueTuple.Create(entry.Value.name_label);
+                        if (!firstByLabel.ContainsKey(label))
+                            firstByLabel.Add(label, entry.Key);
                     }
+
+                    if (match == null)
+                        continue;
+
+                    var role = allRoles[match];
+                    role.opaque_ref = match.opaque_ref;
+                    roles.Add(role);
                 }
             }
         }
