@@ -236,6 +236,21 @@ and adds the inventory actions and UI tests. See the
   operations, the reported Debian reboot issue, a real elevated update,
   Linux desktop behavior and Windows signing still need separate verification.
 
+#### Saved server startup and test isolation (2026-12-26)
+
+[PR #93](https://github.com/Narehood/xenadmin/pull/93) at `5e51575e4` appends
+deduplicated server placeholders to the empty tree during startup. Live changes
+still replace individual rows and preserve selection. Restoring 5,000 synthetic
+endpoints took 321 ms before and 18 ms after in the headless constructor loop.
+This excludes drawing the window, unlocking passwords and reconnecting.
+
+`SavedServerStartupTests` covers locked and empty profiles, duplicate endpoints,
+custom ports, selection and connection cancellation. The fixture uses explicit
+temporary paths, restores the previous privacy settings after each model and
+subscribes to layout changes just once. A temporary identity check exposed the
+stale global binding in all three cases before the fixture fix. Native desktop
+startup and live reconnect still need separate validation.
+
 ### Windows launch diagnostics and project review (2026-12-11)
 
 Commits `05233f820`, `53c3c574f` and `383c84c7f` cover the dependency

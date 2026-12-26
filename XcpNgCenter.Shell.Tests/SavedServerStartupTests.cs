@@ -81,36 +81,43 @@ public sealed class SavedServerStartupTests(InfrastructureRenderingFixture rende
 
     private Task WithProfile(SavedServerStore.Document profile, Action<ObservedModel> check) => rendering.Run(() =>
     {
-        // The serialized rendering collection lets us scope desktop smoke mode to this
-        // test. It isolates default paths and disables the background update check.
-        var smokeRoot = typeof(ShellPaths).GetField("_smokeRoot", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var previous = smokeRoot.GetValue(null);
+        // MainViewModel binds the display settings globally. Restore the previous binding
+        // before the next test in the non-parallel rendering collection.
+        var privacySettings = typeof(IdentifierPrivacy).GetField("_settings", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previousSettings = privacySettings.GetValue(null);
         var directory = Directory.CreateTempSubdirectory("saved-server-startup-");
         try
         {
-            smokeRoot.SetValue(null, directory.FullName);
-            using var settings = new ShellAppSettings { AutoReconnectSavedServers = false };
-            var store = new SavedServerStore();
+            using var settings = new ShellAppSettings(Path.Combine(directory.FullName, "app-settings.json"))
+            {
+                AutoReconnectSavedServers = false
+            };
+            var store = new SavedServerStore(Path.Combine(directory.FullName, "saved-servers.json"));
             store.Commit(profile);
             using var model = new ObservedModel(store, settings);
             check(model);
         }
         finally
         {
-            smokeRoot.SetValue(null, previous);
+            privacySettings.SetValue(null, previousSettings);
             directory.Delete(recursive: true);
         }
     });
 
     private sealed class ObservedModel(SavedServerStore store, ShellAppSettings settings) : MainViewModel(store, settings)
     {
+        private bool _observingLayout;
+
         public int LayoutChanges { get; private set; }
 
         protected override void OnPropertyChanged(PropertyChangedEventArgs e)
         {
             // HasServers becomes true on the first add, before the first placeholder.
-            if (e.PropertyName == nameof(HasServers) && HasServers)
+            if (!_observingLayout && e.PropertyName == nameof(HasServers) && HasServers)
+            {
+                _observingLayout = true;
                 TreeLayoutChanging += () => LayoutChanges++;
+            }
             base.OnPropertyChanged(e);
         }
     }
