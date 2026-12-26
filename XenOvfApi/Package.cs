@@ -276,7 +276,7 @@ namespace XenOvf
 
         protected override byte[] ReadAllBytes(string fileName)
         {
-            if (!_metadata.Files.TryGetValue(fileName, out byte[] buffer) || buffer == null)
+            if (_metadata == null || !_metadata.Files.TryGetValue(fileName, out byte[] buffer) || buffer == null)
                 Load();
             return _metadata.Files.TryGetValue(fileName, out buffer) ? buffer : null;
         }

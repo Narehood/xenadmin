@@ -2215,7 +2215,10 @@ Manifest verification and extraction still open the full archive separately.
 
 `XenCenterLib.Tests/OvaMetadataTests.cs` covers read counts, large offsets,
 short reads, cancellation, fallback, corrupt or truncated input, sibling
-selection and disk changes after verification. Test fixtures are synthetic.
+selection and disk changes after verification. The follow-up to `86575dda3`
+also tests a direct byte read before descriptor lookup and verifies that
+SharpZipLib rejects a negative binary size before the first payload seek.
+Test fixtures are synthetic.
 Slow network shares and native Windows desktop behavior need separate checks.
 
 ## Remediation verification and next work

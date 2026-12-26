@@ -98,6 +98,23 @@ namespace XenCenterLib.Tests
             });
         }
 
+        [Fact]
+        public void FirstByteReadCanLoadMetadataWithoutLookingUpTheDescriptorName()
+        {
+            WithPackage(Archive(("vm.ovf", Descriptor)), package =>
+            {
+                var reader = new DirectReader(package.PackageSourceFile);
+                Assert.Equal(Descriptor, reader.Read("vm.ovf"));
+                Assert.Equal("vm.ovf", reader.DescriptorFileName);
+            });
+        }
+
+        private sealed class DirectReader : TarPackage
+        {
+            public DirectReader(string path) : base(path) { }
+            public byte[] Read(string name) => ReadAllBytes(name);
+        }
+
         [Theory]
         [InlineData(TarHeader.LF_GNU_LONGNAME)]
         [InlineData(TarHeader.LF_XHDR)]
@@ -215,6 +232,24 @@ namespace XenCenterLib.Tests
             using var input = new Probe(archive.Take(bytes).ToArray());
             Assert.Throws<EndOfStreamException>(() => TarPackage.Metadata.Read(input, ArchiveFactory.Type.Tar));
             Assert.Equal(0, input.Rewinds);
+        }
+
+        [Fact]
+        public void SignedBinarySizeIsRejectedBeforeAnyPayloadSeek()
+        {
+            var header = Header("disk.vhd", 0);
+            const int size = TarHeader.NAMELEN + TarHeader.MODELEN + TarHeader.UIDLEN + TarHeader.GIDLEN;
+            Array.Clear(header, size, TarHeader.SIZELEN);
+            header[size] = 0x80;
+            for (int i = size + TarHeader.SIZELEN - sizeof(long); i < size + TarHeader.SIZELEN; i++)
+                header[i] = 0xff;
+            FixChecksum(header);
+
+            using var input = new Probe(header);
+            // SharpZipLib assigns the decoded size through TarHeader.Size, which rejects negatives.
+            Assert.Throws<ArgumentOutOfRangeException>(() => TarPackage.Metadata.Read(input, ArchiveFactory.Type.Tar));
+            Assert.Equal(1, input.Reads);
+            Assert.Equal(0, input.Seeks);
         }
 
         [Fact]
