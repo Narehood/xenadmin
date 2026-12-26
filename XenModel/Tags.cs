@@ -58,25 +58,14 @@ namespace XenAdmin.Model
 
         private static void RenameTag(Session session, IXenObject o, String tagOriginal, string newTag)
         {
-            //Program.AssertOffEventThread();
-            foreach (string tag in GetAllTags())
-            {
-                if (tag == tagOriginal)
-                {
-                    RemoveTag(session, o, tagOriginal);
-                    o.Connection.WaitFor(delegate()
-                    {
-                        return !new List<string>(GetTags(o)).Contains(tagOriginal);
-                    },
-                  null);
-                    AddTag(session, o, newTag);
-                    o.Connection.WaitFor(delegate()
-                    {
-                        return new List<string>(GetTags(o)).Contains(newTag);
-                    },
-                    null);
-                }
-            }
+            // The cache can change after the inventory walk finds a match. Only add the
+            // replacement if we actually requested removal from this object.
+            if (!TryRemoveTag(session, o, tagOriginal, requireKnownTags: true))
+                return;
+
+            o.Connection.WaitFor(() => Array.IndexOf(GetTags(o), tagOriginal) < 0, null);
+            AddTag(session, o, newTag);
+            o.Connection.WaitFor(() => Array.IndexOf(GetTags(o), newTag) >= 0, null);
         }
 
         public static DelegatedAsyncAction RemoveTagAction(IXenObject o, string tag)
@@ -95,13 +84,18 @@ namespace XenAdmin.Model
 
         public static void RemoveTag(Session session, IXenObject o, String tag)
         {
-            //Program.AssertOffEventThread();
+            TryRemoveTag(session, o, tag, requireKnownTags: false);
+        }
 
-            String[] tags = GetTags(o);
-            if (tags != null && Array.IndexOf<String>(tags, tag) < 0)
-                return;
+        private static bool TryRemoveTag(Session session, IXenObject o, string tag, bool requireKnownTags)
+        {
+            // Standalone removal permits an unknown tag list. A rename requires a positive match.
+            string[] tags = GetTags(o);
+            if (tags == null ? requireKnownTags : Array.IndexOf(tags, tag) < 0)
+                return false;
 
             o.Do("remove_tags", session, o.opaque_ref, tag);
+            return true;
         }
 
         public static void RemoveTagGlobally(string tag)
