@@ -36,8 +36,8 @@ using System.IO;
 using System.Xml;
 using XenAPI;
 using XenAdmin.Core;
+using XenAdmin.Network;
 using System.Threading.Tasks;
-using System.Linq;
 
 namespace XenAdmin.XenSearch
 {
@@ -46,103 +46,84 @@ namespace XenAdmin.XenSearch
         private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
         private const int _sleep = 30000;
 
+        private Thread _metricUpdaterThread;
+        private readonly object _monitor = new object();
         private bool _run;
-        private readonly object _pauseMonitor = new object();
         private bool _pause;
-        private readonly object _sleepMonitor = new object();
-        private bool _skip_sleep;
+        private bool _refreshPending;
 
-        private readonly Thread _metricUpdaterThread;
-
-        private readonly object _hostsLock = new object();
-        private ConcurrentDictionary<Host, HostMetric> _hosts = new ConcurrentDictionary<Host, HostMetric>();
+        // Only the event thread builds membership. Once published, only metric values change.
+        private volatile Dictionary<Host, HostMetric> _hosts = new Dictionary<Host, HostMetric>(HostComparer.Instance);
+        private readonly HashSet<object> _seenMetrics = new HashSet<object>();
 
         public event EventHandler MetricsUpdated;
-
-        public MetricUpdater()
-        {
-            _metricUpdaterThread = new Thread(UpdateMetrics) {IsBackground = true, Name = "MetricUpdater"};
-        }
 
         /// <summary>
         /// start or resume thread
         /// </summary>
         public void Start()
         {
-            _run = true;
-            _pause = false;
-            _skip_sleep = true;
-            if ((_metricUpdaterThread.ThreadState & ThreadState.Unstarted) > 0)
+            lock (_monitor)
             {
-                log.Info("Starting MetricUpdater thread");
-                _metricUpdaterThread.Start();
-            }
-            else
-            {
-                lock (_pauseMonitor)
-                    Monitor.PulseAll(_pauseMonitor);
+                if (_run && !_pause)
+                    return;
+
+                _run = true;
+                _pause = false;
+                if (_metricUpdaterThread == null)
+                {
+                    log.Info("Starting MetricUpdater thread");
+                    _metricUpdaterThread = new Thread(UpdateMetrics) {IsBackground = true, Name = "MetricUpdater"};
+                    _metricUpdaterThread.Start();
+                }
+
+                RequestRefresh();
             }
         }
 
         public void Pause()
         {
-            _pause = true;
-            lock (_sleepMonitor)
-                Monitor.PulseAll(_sleepMonitor);
+            lock (_monitor)
+                _pause = true;
         }
 
         public void Stop()
         {
             log.Info("Stopping MetricUpdater thread");
-            _run = false;
-            _pause = false;
-            lock (_pauseMonitor)
-                Monitor.PulseAll(_pauseMonitor);
-            lock (_sleepMonitor)
-                Monitor.PulseAll(_sleepMonitor);
+            lock (_monitor)
+            {
+                _run = false;
+                Monitor.PulseAll(_monitor);
+            }
         }
 
         private void UpdateMetrics()
         {
-            while (_run)
+            while (true)
             {
-                // We work on the current list, at the time each update pulse begins.
-                // Sometimes _hosts can be changed by SetXenModelObjects while we're updating,
-                // but that's OK: we've done an unnecessary update of a data structure that's
-                // about to go away, but we'll populate the new structure soon.
-                ConcurrentDictionary<Host, HostMetric> hosts;
-
-                lock (_hostsLock)
+                Dictionary<Host, HostMetric> hosts;
+                lock (_monitor)
                 {
+                    // Consume the wake-up before polling. A change during I/O must wake the next pulse.
+                    while (_run && (_pause || !_refreshPending))
+                    {
+                        if (!Monitor.Wait(_monitor, _pause ? Timeout.Infinite : _sleep))
+                            _refreshPending = true;
+                    }
+                    if (!_run)
+                    {
+                        // Stop and Start may race with a slow poll. Retire the worker under
+                        // the same lock so Start either resumes this one or creates a new one.
+                        _metricUpdaterThread = null;
+                        return;
+                    }
+
+                    _refreshPending = false;
                     hosts = _hosts;
                 }
 
-                Parallel.ForEach(hosts.Keys.Where(h => h.Connection.IsConnected),
-                    host => 
-                    {
-                        HostMetric hm;
-                        //Intentionally using TryGetValue (instead of indexer's getter), because there is a slight chance 'host' is not in 'hosts.Keys' anymore.
-                        //This means that metrics of such 'host' can be ignored safely (no else implemented below).
-                        if (hosts.TryGetValue(host, out hm)) 
-                        {
-                            var values = ValuesFor(host);
-                            DistributeValues(values, hm);
-                        }
-                    });
-                
+                Poll(hosts);
                 OnMetricsUpdate(EventArgs.Empty);
-
-                if (_pause)
-                {
-                    lock (_pauseMonitor)
-                        Monitor.Wait(_pauseMonitor);
-                }
-                else if (!_skip_sleep)
-                {
-                    lock (_sleepMonitor)
-                        Monitor.Wait(_sleepMonitor, _sleep);
-                }
-                _skip_sleep = false;
             }
         }
 
@@ -173,7 +154,7 @@ namespace XenAdmin.XenSearch
 
         private static Dictionary<string, double> ValuesFor(Host host)
         {
-            if (host.address == null)
+            if (string.IsNullOrEmpty(host.address))
                 return new Dictionary<string, double>();
 
             try
@@ -228,81 +209,107 @@ namespace XenAdmin.XenSearch
         {
             InvokeHelper.AssertOnEventThread();
 
-            // The QueryPanel can trigger this too often (sometimes more than once when we switch to it).
-            // So we do a preliminary check of whether any changes will be needed to the data structures.
-            // Without this, we wipe out the stats, and can sometimes then display them before they've been
-            // repopulated. This check used to be at the end of this function, just before _hosts = hosts,
-            // but it's cheaper to do it up front, at the expense of some code duplication.
-
-            if (!AnyNewObjects(objects))
+            var current = _hosts;
+            if (SameScope(objects, current))
                 return;
 
-            var hosts = new ConcurrentDictionary<Host, HostMetric>();
-
-            // Create HostMetric's for all the hosts
-            foreach (IXenObject obj in objects)
+            var hosts = new Dictionary<Host, HostMetric>(HostComparer.Instance);
+            Dictionary<(IXenConnection, string), HostMetric> previousLocations = null;
+            bool refresh = false;
+            foreach (var obj in objects)
             {
-                Host host = obj as Host;
-                if (host != null)
-                    hosts[host] = new HostMetric();
-            }
+                var host = GetHost(obj);
+                if (host == null)
+                    continue;
 
-            // Create VmMetric's for all the VMs, and put them under their hosts, indexed by uuid
-            foreach (IXenObject obj in objects)
-            {
-                VM vm = obj as VM;
-                if (vm != null)
+                current.TryGetValue(host, out var previous);
+                if (previous != null && !previous.Matches(host))
+                    previous = null;
+
+                if (!hosts.TryGetValue(host, out var metric))
                 {
-                    Host host = GetHost(vm);
-                    if (host != null)
-                    {
-                        var hm = hosts.GetOrAdd(host, new HostMetric());
-                        string uuid = Helpers.GetUuid(vm);
-                        hm.VMs[uuid] = new VmMetric();
-                    }
+                    // Share live samples only for retained members. A late response for a
+                    // removed VM must not reach a later search that selects it again.
+                    metric = new HostMetric(host, previous?.Values);
+                    hosts.Add(host, metric);
+                    // Search creates a new addressless placeholder for each disconnected server.
+                    refresh |= previous == null && !string.IsNullOrEmpty(host.address);
+                }
+
+                if (obj is VM vm && !metric.VMs.ContainsKey(vm.uuid))
+                {
+                    var retained = previous?.GetVmByUuid(vm.uuid);
+                    refresh |= retained == null;
+                    metric.VMs.Add(vm.uuid, retained ?? NewVmMetric(host, vm.uuid));
                 }
             }
 
-            lock (_hostsLock)
+            lock (_monitor)
             {
                 _hosts = hosts;
+                if (refresh)
+                    RequestRefresh();
             }
 
-            _skip_sleep = true;
-            lock (_sleepMonitor)
-                Monitor.PulseAll(_sleepMonitor);
+            VmMetric NewVmMetric(Host destination, string uuid)
+            {
+                var sample = new VmMetric();
+                if (current.Count == 0 || (current.Count == 1 && current.ContainsKey(destination)))
+                    return sample;
+
+                // Build this index only if a VM could have moved. One scan covers a bulk migration.
+                if (previousLocations == null)
+                {
+                    previousLocations = new Dictionary<(IXenConnection, string), HostMetric>();
+                    foreach (var previousHost in current.Values)
+                        foreach (var id in previousHost.VMs.Keys)
+                            previousLocations[(previousHost.Host.Connection, id)] = previousHost;
+                }
+
+                // Copy the last values so a late response from the old host stays detached.
+                if (previousLocations.TryGetValue((destination.Connection, uuid), out var source) &&
+                    ReferenceEquals(source.Host.Connection, destination.Connection) &&
+                    source.Host.opaque_ref != destination.opaque_ref)
+                {
+                    foreach (var value in source.VMs[uuid].Values)
+                        sample.Values[value.Key] = value.Value;
+                }
+                return sample;
+            }
         }
 
-        private bool AnyNewObjects(IXenObject[] objects)
+        private bool SameScope(IXenObject[] objects, Dictionary<Host, HostMetric> current)
         {
-            foreach (IXenObject obj in objects)
+            // QueryPanel may repeat or reorder rows. Count each distinct metric once,
+            // including the implicit host of a VM, without rebuilding unchanged scopes.
+            try
             {
-                Host host = obj as Host;
-                if (host != null)
+                int expected = current.Count;
+                foreach (var obj in objects)
                 {
-                    if (!_hosts.ContainsKey(host))
-                        return true;
-                    continue;
-                }
+                    var host = GetHost(obj);
+                    if (host == null)
+                        continue;
 
-                VM vm = obj as VM;
-                if (vm != null)
-                {
-                    Host vmHost = GetHost(vm);
+                    if (!current.TryGetValue(host, out var metric) || !metric.Matches(host))
+                        return false;
 
-                    if (vmHost != null)
+                    if (_seenMetrics.Add(metric))
+                        expected += metric.VMs.Count;
+
+                    if (obj is VM vm)
                     {
-                        HostMetric hm;
-                        if (!_hosts.TryGetValue(vmHost, out hm))
-                            return true;
-                        string uuid = Helpers.GetUuid(vm);
-                        if (!hm.VMs.ContainsKey(uuid))
-                            return true;
+                        if (!metric.VMs.TryGetValue(vm.uuid, out var guest))
+                            return false;
+                        _seenMetrics.Add(guest);
                     }
                 }
+                return _seenMetrics.Count == expected;
             }
-
-            return false;
+            finally
+            {
+                _seenMetrics.Clear();
+            }
         }
 
         public double GetValue(IXenObject obj, string property)
@@ -375,9 +382,14 @@ namespace XenAdmin.XenSearch
 
         public void Prod()
         {
-            _skip_sleep = true;
-            lock (_sleepMonitor)
-                Monitor.PulseAll(_sleepMonitor);
+            lock (_monitor)
+                RequestRefresh();
+        }
+
+        private void RequestRefresh()
+        {
+            _refreshPending = true;
+            Monitor.PulseAll(_monitor);
         }
 
         protected virtual void OnMetricsUpdate(EventArgs e)
@@ -390,10 +402,34 @@ namespace XenAdmin.XenSearch
             }
         }
 
+        // Host.Equals compares only opaque_ref, which is scoped to one connection.
+        private sealed class HostComparer : IEqualityComparer<Host>
+        {
+            public static readonly HostComparer Instance = new HostComparer();
+
+            public bool Equals(Host x, Host y) =>
+                ReferenceEquals(x.Connection, y.Connection) && x.opaque_ref == y.opaque_ref;
+
+            public int GetHashCode(Host host) => (host.Connection, host.opaque_ref).GetHashCode();
+        }
+
         private class HostMetric
         {
-            public readonly ConcurrentDictionary<string, double> Values = new ConcurrentDictionary<string, double>();
-            public readonly ConcurrentDictionary<string, VmMetric> VMs = new ConcurrentDictionary<string, VmMetric>();  // VMs under this host, indexed by uuid
+            public readonly Host Host;
+            public readonly ConcurrentDictionary<string, double> Values;
+            public readonly Dictionary<string, VmMetric> VMs = new Dictionary<string, VmMetric>();
+
+            public HostMetric(Host host, ConcurrentDictionary<string, double> values)
+            {
+                Host = host;
+                Values = values ?? new ConcurrentDictionary<string, double>();
+            }
+
+            // HostComparer already matched the connection and opaque reference. Grouped
+            // searches recreate disconnected placeholders even when nothing changed.
+            public bool Matches(Host host) => ReferenceEquals(Host, host) ||
+                (string.IsNullOrEmpty(Host.address) && string.IsNullOrEmpty(host.address) &&
+                 host.Connection?.IsConnected == false);
 
             public VmMetric GetVmByUuid(string uuid)
             {
@@ -414,16 +450,22 @@ namespace XenAdmin.XenSearch
         /// </summary>
         public void UpdateMetricsOnce()
         {
-            Parallel.ForEach(_hosts.Keys.Where(h => h.Connection.IsConnected),
-                host =>
-                {
-                    HostMetric hm;
-                    if (_hosts.TryGetValue(host, out hm))
-                    {
-                        var values = ValuesFor(host);
-                        DistributeValues(values, hm);
-                    }
-                });
+            Poll(_hosts);
+        }
+
+        private void Poll(Dictionary<Host, HostMetric> hosts)
+        {
+            if (hosts.Count == 0)
+                return;
+
+            Parallel.ForEach(hosts, pair =>
+            {
+                // A slow pulse can still have hosts queued after the search has narrowed.
+                var host = pair.Key;
+                if (host.Connection.IsConnected && _hosts.TryGetValue(host, out var active) &&
+                    ReferenceEquals(active.Values, pair.Value.Values))
+                    DistributeValues(ValuesFor(host), pair.Value);
+            });
         }
     }
 }
