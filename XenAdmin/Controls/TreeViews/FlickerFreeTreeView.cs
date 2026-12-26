@@ -57,14 +57,7 @@ namespace XenAdmin.Controls
 
         protected override void OnBeforeExpand(VirtualTreeViewCancelEventArgs e)
         {
-            if (TopNode == null)
-            {
-                _persistedTopNode = new List<object>();
-            }
-            else
-            {
-                _persistedTopNode = TopNode.GetPersistenceInfo().Path;
-            }
+            _persistedTopNode = VirtualTreeNode.PersistenceInfo.GetPath(TopNode);
             
             base.OnBeforeExpand(e);
         }
@@ -111,17 +104,10 @@ namespace XenAdmin.Controls
         public new void BeginUpdate()
         {
             // Save the selection...
-            _persistedSelectionInfo = new List<VirtualTreeNode>(SelectedNodes).ConvertAll(n => n.GetPersistenceInfo());
+            _persistedSelectionInfo = VirtualTreeNode.PersistenceInfo.Capture(this, new List<VirtualTreeNode>(SelectedNodes));
 
             // Save the scroll position..
-            if (TopNode == null)
-            {
-                _persistedTopNode = new List<object>();
-            }
-            else
-            {
-                _persistedTopNode = TopNode.GetPersistenceInfo().Path;
-            }
+            _persistedTopNode = VirtualTreeNode.PersistenceInfo.GetPath(TopNode);
         }
 
         public new void EndUpdate()
@@ -155,9 +141,8 @@ namespace XenAdmin.Controls
             // then a selections changed event still needs to be fired.
             foreach (VirtualTreeNode node in SelectedNodes)
             {
-                VirtualTreeNode.PersistenceInfo info = new VirtualTreeNode.PersistenceInfo(node);
-
-                if (_persistedSelectionInfo != null && !_persistedSelectionInfo.Contains(info))
+                var tag = node.Tag;
+                if (_persistedSelectionInfo != null && !_persistedSelectionInfo.Exists(info => info.MatchesTag(tag)))
                 {
                     // selection is different to old one. So fire an event.
 
