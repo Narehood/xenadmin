@@ -36,6 +36,7 @@ using System.IO;
 using System.Xml;
 using XenAPI;
 using XenAdmin.Core;
+using XenAdmin.Network;
 using System.Threading.Tasks;
 
 namespace XenAdmin.XenSearch
@@ -45,7 +46,7 @@ namespace XenAdmin.XenSearch
         private static readonly log4net.ILog log = log4net.LogManager.GetLogger(System.Reflection.MethodBase.GetCurrentMethod().DeclaringType);
         private const int _sleep = 30000;
 
-        private readonly Thread _metricUpdaterThread;
+        private Thread _metricUpdaterThread;
         private readonly object _monitor = new object();
         private bool _run;
         private bool _pause;
@@ -57,11 +58,6 @@ namespace XenAdmin.XenSearch
 
         public event EventHandler MetricsUpdated;
 
-        public MetricUpdater()
-        {
-            _metricUpdaterThread = new Thread(UpdateMetrics) {IsBackground = true, Name = "MetricUpdater"};
-        }
-
         /// <summary>
         /// start or resume thread
         /// </summary>
@@ -72,14 +68,15 @@ namespace XenAdmin.XenSearch
                 if (_run && !_pause)
                     return;
 
-                if ((_metricUpdaterThread.ThreadState & ThreadState.Unstarted) != 0)
+                _run = true;
+                _pause = false;
+                if (_metricUpdaterThread == null)
                 {
                     log.Info("Starting MetricUpdater thread");
-                    _run = true;
+                    _metricUpdaterThread = new Thread(UpdateMetrics) {IsBackground = true, Name = "MetricUpdater"};
                     _metricUpdaterThread.Start();
                 }
 
-                _pause = false;
                 RequestRefresh();
             }
         }
@@ -114,7 +111,12 @@ namespace XenAdmin.XenSearch
                             _refreshPending = true;
                     }
                     if (!_run)
+                    {
+                        // Stop and Start may race with a slow poll. Retire the worker under
+                        // the same lock so Start either resumes this one or creates a new one.
+                        _metricUpdaterThread = null;
                         return;
+                    }
 
                     _refreshPending = false;
                     hosts = _hosts;
@@ -152,7 +154,7 @@ namespace XenAdmin.XenSearch
 
         private static Dictionary<string, double> ValuesFor(Host host)
         {
-            if (host.address == null)
+            if (string.IsNullOrEmpty(host.address))
                 return new Dictionary<string, double>();
 
             try
@@ -212,6 +214,7 @@ namespace XenAdmin.XenSearch
                 return;
 
             var hosts = new Dictionary<Host, HostMetric>(HostComparer.Instance);
+            Dictionary<(IXenConnection, string), HostMetric> previousLocations = null;
             bool refresh = false;
             foreach (var obj in objects)
             {
@@ -220,7 +223,7 @@ namespace XenAdmin.XenSearch
                     continue;
 
                 current.TryGetValue(host, out var previous);
-                if (previous != null && !ReferenceEquals(previous.Host, host))
+                if (previous != null && !previous.Matches(host))
                     previous = null;
 
                 if (!hosts.TryGetValue(host, out var metric))
@@ -230,14 +233,14 @@ namespace XenAdmin.XenSearch
                     metric = new HostMetric(host, previous?.Values);
                     hosts.Add(host, metric);
                     // Search creates a new addressless placeholder for each disconnected server.
-                    refresh |= previous == null && host.address != null;
+                    refresh |= previous == null && !string.IsNullOrEmpty(host.address);
                 }
 
                 if (obj is VM vm && !metric.VMs.ContainsKey(vm.uuid))
                 {
                     var retained = previous?.GetVmByUuid(vm.uuid);
-                    metric.VMs.Add(vm.uuid, retained ?? new VmMetric());
                     refresh |= retained == null;
+                    metric.VMs.Add(vm.uuid, retained ?? NewVmMetric(host, vm.uuid));
                 }
             }
 
@@ -246,6 +249,32 @@ namespace XenAdmin.XenSearch
                 _hosts = hosts;
                 if (refresh)
                     RequestRefresh();
+            }
+
+            VmMetric NewVmMetric(Host destination, string uuid)
+            {
+                var sample = new VmMetric();
+                if (current.Count == 0 || (current.Count == 1 && current.ContainsKey(destination)))
+                    return sample;
+
+                // Build this index only if a VM could have moved. One scan covers a bulk migration.
+                if (previousLocations == null)
+                {
+                    previousLocations = new Dictionary<(IXenConnection, string), HostMetric>();
+                    foreach (var previousHost in current.Values)
+                        foreach (var id in previousHost.VMs.Keys)
+                            previousLocations[(previousHost.Host.Connection, id)] = previousHost;
+                }
+
+                // Copy the last values so a late response from the old host stays detached.
+                if (previousLocations.TryGetValue((destination.Connection, uuid), out var source) &&
+                    ReferenceEquals(source.Host.Connection, destination.Connection) &&
+                    source.Host.opaque_ref != destination.opaque_ref)
+                {
+                    foreach (var value in source.VMs[uuid].Values)
+                        sample.Values[value.Key] = value.Value;
+                }
+                return sample;
             }
         }
 
@@ -262,7 +291,7 @@ namespace XenAdmin.XenSearch
                     if (host == null)
                         continue;
 
-                    if (!current.TryGetValue(host, out var metric) || !ReferenceEquals(metric.Host, host))
+                    if (!current.TryGetValue(host, out var metric) || !metric.Matches(host))
                         return false;
 
                     if (_seenMetrics.Add(metric))
@@ -395,6 +424,12 @@ namespace XenAdmin.XenSearch
                 Host = host;
                 Values = values ?? new ConcurrentDictionary<string, double>();
             }
+
+            // HostComparer already matched the connection and opaque reference. Grouped
+            // searches recreate disconnected placeholders even when nothing changed.
+            public bool Matches(Host host) => ReferenceEquals(Host, host) ||
+                (string.IsNullOrEmpty(Host.address) && string.IsNullOrEmpty(host.address) &&
+                 host.Connection?.IsConnected == false);
 
             public VmMetric GetVmByUuid(string uuid)
             {

@@ -144,6 +144,90 @@ public sealed class MetricUpdaterTests : IDisposable
     }
 
     [Fact]
+    public void RecreatingTheDisconnectedServerRowDoesNotRebuildTheVmList()
+    {
+        using var offline = new TestConnection { Online = false };
+        Host Placeholder() => new() { Connection = offline, opaque_ref = "offline.example.invalid:443" };
+        IXenObject[] rows = [Placeholder(), .. Enumerable.Range(0, 256).Select(i => connection.Guest($"guest-{i}"))];
+        updater.SetXenObjects(rows);
+        updater.SetXenObjects(rows);
+        long same = AllocatedBytes();
+        rows[0] = Placeholder();
+        long recreated = AllocatedBytes();
+        Assert.True(recreated <= same + 4096, $"Recreating one placeholder increased allocation from {same} to {recreated} bytes.");
+
+        long AllocatedBytes()
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            updater.SetXenObjects(rows);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+    }
+
+    [Fact]
+    public void RestartAfterShutdownPollsAgain()
+    {
+        using var completed = new AutoResetEvent(false);
+        Thread worker = null;
+        updater.MetricsUpdated += (_, _) =>
+        {
+            worker = Thread.CurrentThread;
+            updater.Stop();
+            completed.Set();
+        };
+
+        var vm = connection.Guest("one");
+        updater.SetXenObjects([vm]);
+        foreach (int sample in new[] { 1, 2 })
+        {
+            connection.Sample = () => sample;
+            updater.Start();
+            Assert.True(completed.WaitOne(TimeSpan.FromSeconds(5)));
+            Assert.True(worker.Join(TimeSpan.FromSeconds(5)));
+            Assert.Equal(sample, updater.GetValue(vm, "cpu0"));
+        }
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task MigrationKeepsTheLastSampleWhenTheNewHostDropsTheRequest()
+    {
+        var vm = connection.Guest("one");
+        updater.SetXenObjects([vm]);
+        updater.UpdateMetricsOnce();
+        Assert.Equal(1, updater.GetValue(vm, "cpu0"));
+
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        connection.Sample = () =>
+        {
+            entered.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException();
+            return 2;
+        };
+        var pending = System.Threading.Tasks.Task.Run(updater.UpdateMetricsOnce, TestContext.Current.CancellationToken);
+        try
+        {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+            vm.resident_on = new XenRef<Host>("b");
+            updater.SetXenObjects([vm]);
+        }
+        finally
+        {
+            release.Set();
+            await pending;
+        }
+
+        // Even a successful late response from the old host must stay detached.
+        connection.Sample = () => throw new IOException("Synthetic disconnect");
+        updater.UpdateMetricsOnce();
+        Assert.Equal(1, updater.GetValue(vm, "cpu0"));
+        connection.Sample = () => 3;
+        updater.UpdateMetricsOnce();
+        Assert.Equal(3, updater.GetValue(vm, "cpu0"));
+    }
+
+    [Fact]
     public void DisconnectedOrDroppedRequestKeepsLastGoodValuesAndRecovers()
     {
         var vm = connection.Guest("one");
