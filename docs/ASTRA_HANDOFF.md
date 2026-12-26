@@ -1,8 +1,20 @@
 # Astra / Astro handoff
 
-Last updated: 2026-12-14 (local date). Desktop identity, icons and installer appearance.
+Last updated: 2026-12-26 (local date). Legacy LUN-per-VDI multipath checks.
 
 ## Start here
+
+### Legacy LUN-per-VDI multipath checks (2026-12-26)
+
+`SR.GetMultiPathStatusLunPerVDI` resolves the SR's disks once per check,
+on the first usable SCSI mapping. A second mapping builds an ordinal UUID
+lookup if multiple disks resolved. The lookup expires with the call.
+`GetMultiPathStatusLunPerSR` is unchanged.
+
+`SrMultipathTests` covers resolution counts, duplicate and null UUIDs,
+PBD ordering, inactive and malformed paths, missing references, guest
+power state, disk replacement and disconnect. Coverage uses synthetic
+cache records. Live legacy storage and the Windows UI remain unverified.
 
 ### Icon and window-identity review follow-up (2026-12-14)
 

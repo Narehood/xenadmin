@@ -683,6 +683,28 @@ namespace XenAPI
             if (Connection == null)
                 return result;
 
+            List<VDI> resolvedVdis = null;
+            ILookup<string, VDI> vdisByUuid = null;
+
+            VDI FindVdi(string uuid)
+            {
+                // A single mapped path needs only a scan. Index the same list on the next lookup.
+                if (resolvedVdis == null)
+                    resolvedVdis = Connection.ResolveAll(VDIs);
+                else if (vdisByUuid == null && resolvedVdis.Count > 1)
+                    vdisByUuid = resolvedVdis.ToLookup(candidate => candidate.uuid, StringComparer.Ordinal);
+
+                // Both paths select the first resolved match, including duplicate or null UUIDs.
+                if (vdisByUuid != null)
+                    return vdisByUuid[uuid].FirstOrDefault();
+
+                foreach (var candidate in resolvedVdis)
+                    if (candidate.uuid == uuid)
+                        return candidate;
+
+                return null;
+            }
+
             foreach (PBD pbd in Connection.ResolveAll(PBDs))
             {
                 if (!pbd.MultipathActive())
@@ -699,21 +721,10 @@ namespace XenAPI
                         continue;
 
                     String scsiIdKey = String.Format("scsi-{0}", kvp.Key.Substring(MPATH.Length + 1));
-                    if (!sm_config.ContainsKey(scsiIdKey))
+                    if (!sm_config.TryGetValue(scsiIdKey, out var vdiUUID))
                         continue;
 
-                    String vdiUUID = sm_config[scsiIdKey];
-                    VDI vdi = null;
-
-                    foreach (VDI candidate in Connection.ResolveAll(VDIs))
-                    {
-                        if (candidate.uuid != vdiUUID)
-                            continue;
-
-                        vdi = candidate;
-                        break;
-                    }
-
+                    VDI vdi = FindVdi(vdiUUID);
                     if (vdi == null)
                         continue;
 
