@@ -53,7 +53,14 @@ namespace CommandLib
 
         public static byte[] unmarshal_n(Stream stream, uint n)
         {
-            byte[] buffer = new byte[n];
+            return unmarshal_n(stream, n, null);
+        }
+
+        internal static byte[] unmarshal_n(Stream stream, uint n, byte[] buffer)
+        {
+            if (buffer == null || buffer.Length != n)
+                buffer = new byte[n];
+
             unmarshal_n_into(stream, n, buffer);
             return buffer;
         }
