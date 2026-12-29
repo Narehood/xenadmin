@@ -1,5 +1,5 @@
-using System.Collections.ObjectModel;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
 using XcpNgCenter.Shell.Services.Performance;
 
@@ -30,10 +30,10 @@ public sealed class PerformanceSeriesView : ObservableObject
     public string Units { get; }
     public string LayoutId { get; }
 
-    private ISolidColorBrush? _seriesBrush;
-    public ISolidColorBrush? SeriesBrush
+    private ImmutableSolidColorBrush? _seriesBrush;
+    public ImmutableSolidColorBrush SeriesBrush
     {
-        get => _seriesBrush;
+        get => _seriesBrush ??= new(Color.Parse(ColorHex));
         internal set => SetProperty(ref _seriesBrush, value);
     }
 
@@ -76,7 +76,7 @@ public partial class PerformanceGraphRow : ObservableObject
     {
         Title = title;
         Interval = interval;
-        Series = new ObservableCollection<PerformanceSeriesView>(series);
+        Series = Array.AsReadOnly(series.ToArray());
         YAxisMax = yAxisMax;
         HasData = series.Any(s => s.Points.Count > 0);
         LatestSummary = HasData
@@ -99,7 +99,7 @@ public partial class PerformanceGraphRow : ObservableObject
     /// </summary>
     public double? YAxisMax { get; }
 
-    public ObservableCollection<PerformanceSeriesView> Series { get; }
+    public IReadOnlyList<PerformanceSeriesView> Series { get; }
 
     public bool HasData { get; }
 
@@ -108,12 +108,25 @@ public partial class PerformanceGraphRow : ObservableObject
     [ObservableProperty]
     private long? _pinnedTicks;
 
-    // Polls replace rows. Keep a pin only while the same graph still covers that time.
-    internal void RestorePin(PerformanceGraphRow previous)
+    internal static void RestorePins(IReadOnlyList<PerformanceGraphRow> previous, IReadOnlyList<PerformanceGraphRow> rows)
     {
-        if (previous.PinnedTicks is { } ticks && Interval == previous.Interval && Title == previous.Title
-            && Series.Select(s => s.Id).SequenceEqual(previous.Series.Select(s => s.Id))
-            && Series.Any(s => s.Points.Count > 1 && s.Points[^1].Ticks <= ticks && ticks <= s.Points[0].Ticks))
-            PinnedTicks = ticks;
+        if (!previous.Any(row => row.PinnedTicks != null))
+            return;
+
+        // Layout edits can move graphs. Match identical copies in display order, once each.
+        var remaining = previous.ToList();
+        foreach (var row in rows)
+        {
+            var match = remaining.FindIndex(old => old.Interval == row.Interval && old.Title == row.Title
+                && old.Series.Select(s => s.Id).SequenceEqual(row.Series.Select(s => s.Id)));
+            if (match < 0)
+                continue;
+
+            var pin = remaining[match].PinnedTicks;
+            remaining.RemoveAt(match);
+            if (pin is { } ticks && row.Series.Any(s => s.Points.Count > 1
+                && s.Points[^1].Ticks <= ticks && ticks <= s.Points[0].Ticks))
+                row.PinnedTicks = ticks;
+        }
     }
 }

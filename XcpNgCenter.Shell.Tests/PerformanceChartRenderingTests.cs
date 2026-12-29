@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -18,6 +19,32 @@ namespace XcpNgCenter.Shell.Tests;
 [Collection("Infrastructure rendering")]
 public sealed class PerformanceChartRenderingTests(InfrastructureRenderingFixture rendering)
 {
+    [Fact]
+    public void LegendHasColorBeforeTheChartIsAttached()
+    {
+        var series = CpuGraph(1).Series[0];
+        var brush = Assert.IsType<ImmutableSolidColorBrush>(series.SeriesBrush);
+        Assert.Equal(Color.Parse(series.ColorHex), brush.Color);
+    }
+
+    [Fact]
+    public void PinsFollowReorderedGraphsAndOnlyOneMatchingCopy()
+    {
+        var pinned = CpuGraph(2);
+        pinned.PinnedTicks = pinned.Series[0].Points[1].Ticks;
+        var other = CpuGraph(1);
+        var changedRange = new PerformanceGraphRow("CPU", pinned.Series, RrdArchiveInterval.OneMinute);
+        var moved = CpuGraph(2);
+        var duplicate = CpuGraph(2);
+
+        PerformanceGraphRow.RestorePins([pinned, other], [changedRange, other, moved, duplicate]);
+
+        Assert.Null(changedRange.PinnedTicks);
+        Assert.Null(other.PinnedTicks);
+        Assert.Equal(pinned.PinnedTicks, moved.PinnedTicks);
+        Assert.Null(duplicate.PinnedTicks);
+    }
+
     [Fact]
     public Task EveryCpuWrapsAndTracksThePointerWithoutMovingThePlot()
         => WithGraph(32, (window, items, graph) =>
@@ -46,7 +73,8 @@ public sealed class PerformanceChartRenderingTests(InfrastructureRenderingFixtur
             chart.PlotColor = Colors.White;
             window.UpdateLayout();
             Assert.True(CheckLabels(false) < narrow);
-            Assert.Equal(PerformanceChart.ReadableSeriesColor("#F07318", Colors.White), graph.Series[0].SeriesBrush!.Color);
+            Assert.Equal(PerformanceChart.ReadableSeriesColor("#F07318", Colors.White), graph.Series[0].SeriesBrush.Color);
+            Assert.Same(graph.Series[0].SeriesBrush, graph.Series[1].SeriesBrush);
 
             int CheckLabels(bool hover)
             {
@@ -72,7 +100,7 @@ public sealed class PerformanceChartRenderingTests(InfrastructureRenderingFixtur
             Assert.NotNull(graph.PinnedTicks);
             window.MouseMove(new Point(5, 5), RawInputModifiers.None);
             var next = CpuGraph(256);
-            next.RestorePin(graph);
+            PerformanceGraphRow.RestorePins([graph], [next]);
             items.ItemsSource = new[] { next };
             window.UpdateLayout();
             scroll.ScrollToEnd();
@@ -92,7 +120,7 @@ public sealed class PerformanceChartRenderingTests(InfrastructureRenderingFixtur
             Assert.Equal("CPU 255: 55%", last.Text);
 
             var expired = CpuGraph(256, 10);
-            expired.RestorePin(graph);
+            PerformanceGraphRow.RestorePins([graph], [expired]);
             Assert.Null(expired.PinnedTicks);
 
             void ClickPlot()

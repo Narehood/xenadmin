@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using XcpNgCenter.Shell.Services;
 using XcpNgCenter.Shell.Services.Performance;
 using XcpNgCenter.Shell.ViewModels;
@@ -210,8 +211,16 @@ public sealed class PerformanceChart : Control
                 series.HoverSample = null;
 
         if ((change.Property == PlotColorProperty || change.Property == SeriesProperty) && Series is { } seriesList)
+        {
+            // Large CPU graphs repeat a small palette. Share one brush per color.
+            var brushes = new Dictionary<string, ImmutableSolidColorBrush>();
             foreach (var item in seriesList)
-                item.SeriesBrush = new SolidColorBrush(ReadableSeriesColor(item.ColorHex, PlotColor));
+            {
+                if (!brushes.TryGetValue(item.ColorHex, out var brush))
+                    brushes[item.ColorHex] = brush = new(ReadableSeriesColor(item.ColorHex, PlotColor));
+                item.SeriesBrush = brush;
+            }
+        }
 
         if (change.Property == PinnedTicksProperty || change.Property == SeriesProperty ||
             (_pointer != null && (change.Property == BoundsProperty || change.Property == YAxisMaxProperty)))
@@ -293,7 +302,7 @@ public sealed class PerformanceChart : Control
 
         foreach (var series in seriesList)
         {
-            var brush = series.SeriesBrush!;
+            var brush = series.SeriesBrush;
             var pen = new Pen(brush, 1.75);
             var points = series.Points
                 .Where(p => p.Value >= 0)
