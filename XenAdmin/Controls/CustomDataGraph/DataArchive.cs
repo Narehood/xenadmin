@@ -78,6 +78,9 @@ namespace XenAdmin.Controls.CustomDataGraph
             }
             else
             {
+                // A later poll may resolve a VIF absent from the original snapshot.
+                if (other.FriendlyName == other.DataSourceName)
+                    other.FriendlyName = set.FriendlyName;
                 other.InsertPointCollection(set.Points);
                 other.TrimEnd(MaxPoints);
             }

@@ -53,7 +53,7 @@ namespace XenAdmin.Controls.CustomDataGraph
         public readonly IXenObject XenObject;
         public readonly string Id = "";
         public readonly string DataSourceName;
-        public string FriendlyName { get; }
+        public string FriendlyName { get; internal set; }
         private readonly int _multiplyingFactor = 1;
         public readonly DataRange CustomYRange = new DataRange(1, 0, 1, Unit.None, RangeScaleMode.Auto);
         public bool Hide { get; }

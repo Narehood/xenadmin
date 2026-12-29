@@ -2245,6 +2245,22 @@ Useful paths and flows:
   non-elevated preparation/checks. Runtime
   version must be lower than the release version to test an update offer.
 
+### RRD review follow-up (2026-12-29, PR #86)
+
+A portable probe of `a1f560493` parsed one five-second sample with the
+WinForms reader. A missing URI or a thrown request setup error then copied
+one dataset into the one-minute archive. Clearing the response list before
+building the URI brought both counts to zero. WinForms can still retain
+complete rows from a truncated response.
+
+Both archives now replace an unresolved source name when a later poll
+supplies its label. A VIF attached after the snapshot can still show its
+device name until that poll. The same probe saw both clients recover the
+network name on the next response while preserving the points. The new
+`RrdLegendPollingTests` regression checks one VIF snapshot per response,
+history and retention of the resolved label after another miss. Testing
+used synthetic inventory and a WinForms dispatcher stub on Linux.
+
 ### RRD legend resolution (2026-12-26)
 
 Both graph readers pass a fresh `RrdLegend` through each XML response.

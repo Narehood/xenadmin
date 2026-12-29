@@ -275,6 +275,8 @@ namespace XenAdmin.Controls.CustomDataGraph
         private void Get(ArchiveInterval interval, Func<ArchiveInterval, IXenObject, Uri> uriBuilder,
             Action<XmlReader, RrdLegend> readerMethod, IXenObject xenObject)
         {
+            // A failed request must not publish another interval's columns.
+            _setsAdded = new List<DataSet>();
             try
             {
                 var uri = uriBuilder(interval, xenObject);
@@ -285,7 +287,6 @@ namespace XenAdmin.Controls.CustomDataGraph
                 {
                     using (var reader = XmlReader.Create(stream))
                     {
-                        _setsAdded = new List<DataSet>();
                         var legend = new RrdLegend(xenObject);
                         while (reader.Read() && !RequestedCancellation)
                         {

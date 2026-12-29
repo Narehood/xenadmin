@@ -69,6 +69,37 @@ public sealed class RrdLegendPollingTests
     }
 
     [Fact]
+    public void LaterPollRepairsAnUnresolvedDeviceWithoutLosingHistoryOrRecopyingInventory()
+    {
+        using var connection = Pool("Local");
+        var vm = connection.Resolve(new XenRef<VM>("a"));
+        using var poller = Reader(vm, "");
+        var archive = new RrdArchive(10);
+        var first = new RrdLegend(vm);
+        poller.CreateSeries(vm, "vif_0_tx", false, first);
+        connection.Cache.UpdateFrom(connection, [new ObjectChange(typeof(VIF), "new-vif",
+            new VIF { VM = new("a"), device = "1", network = new("net") })]);
+
+        void Merge(RrdLegend legend, long tick)
+        {
+            var sample = poller.CreateSeries(vm, "vif_1_rx", false, legend);
+            sample.AddRawValue("10", tick);
+            archive.Merge([sample]);
+        }
+
+        Merge(first, 1);
+        var series = Assert.Single(archive.SeriesById.Values);
+        Assert.Equal("vif_1_rx", series.FriendlyName);
+        Assert.Equal((0, 0, 1), connection.Snapshots);
+        Merge(new RrdLegend(vm), 2);
+        Assert.Contains("Local", series.FriendlyName);
+        Assert.Equal((0, 0, 2), connection.Snapshots);
+        Merge(first, 3);
+        Assert.Contains("Local", series.FriendlyName);
+        Assert.Equal(new long[] { 3, 2, 1 }, series.Points.Select(point => point.Ticks));
+    }
+
+    [Fact]
     public async Task RetryAfterTruncatedLegendSeesNewAttachment()
     {
         using var connection = Pool("Local");

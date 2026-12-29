@@ -33,7 +33,7 @@ public sealed class RrdSeries
 
     public string Id { get; }
     public string DataSourceName { get; }
-    public string FriendlyName { get; }
+    public string FriendlyName { get; internal set; }
     public string Units { get; }
     public int MultiplyingFactor { get; }
     public List<RrdPoint> Points { get; } = new();
@@ -115,6 +115,11 @@ public sealed class RrdArchive
                     Hide = set.Hide
                 };
                 SeriesById[set.Id] = existing;
+            }
+            else if (existing.FriendlyName == existing.DataSourceName)
+            {
+                // A later poll may resolve a VIF absent from the original snapshot.
+                existing.FriendlyName = set.FriendlyName;
             }
 
             existing.MergePoints(set.Points, MaxPoints);
