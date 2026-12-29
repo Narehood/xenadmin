@@ -2245,6 +2245,50 @@ Useful paths and flows:
   non-elevated preparation/checks. Runtime
   version must be lower than the release version to test an update offer.
 
+### RRD review follow-up (2026-12-29, PR #86)
+
+A portable probe of `a1f560493` parsed one five-second sample with the
+WinForms reader. A missing URI or a thrown request setup error then copied
+one dataset into the one-minute archive. Clearing the response list before
+building the URI brought both counts to zero. WinForms can still retain
+complete rows from a truncated response.
+
+Both archives now replace an unresolved source name when a later poll
+supplies its label. A VIF attached after the snapshot can still show its
+device name until that poll. The same probe saw both clients recover the
+network name on the next response while preserving the points. The new
+`RrdLegendPollingTests` regression checks one VIF snapshot per response,
+history and retention of the resolved label after another miss. Testing
+used synthetic inventory and a WinForms dispatcher stub on Linux.
+
+### RRD legend resolution (2026-12-26)
+
+Both graph readers pass a fresh `RrdLegend` through each XML response.
+It snapshots hosts, VMs and VIFs only when needed. A single guest uses
+a direct search. Multiple guests share an ordinal UUID index and VIFs
+grouped by VM reference. Duplicate UUIDs keep the first cache entry.
+VIF labels use the first matching device with a resolvable network, in
+cache order, including across a host's resident VMs. Missing and foreign
+columns still occupy their original positions.
+
+`RrdLegendTests` and `RrdLegendPollingTests` cover duplicates, case,
+interleaved values, snapshot counts, migration, network changes, failed
+reads, pool isolation, disconnects and reused references. The snapshots
+hold live records. They do not provide an atomic view of inventory changes
+while a response is being read.
+
+Compared with `e1c5ec15`, a synthetic two-row host poll with 1,442 columns,
+100 resident VMs and 5,000 cached VMs copied 15,000 VM and VIF references
+instead of 11 million in both readers. In three Release processes with seven
+timed polls each, median allocations per poll fell from 92.10 to 4.91 MB
+for the shell (including graph construction) and from 91.75 to 4.55 MB
+for WinForms (including archive load). Loopback HTTP runs checked request
+counts, resets, truncated input and shell cancellation. On both revisions
+the shell kept its cursor after truncation, while WinForms could publish
+completed rows from a partial response. The Linux probe linked the WinForms
+parser and archive with UI stubs. Native Windows rendering and live hosts
+remain untested.
+
 ## Build and verification
 
 Versions are centralized in `Directory.Packages.props`. Calendar assembly

@@ -30,6 +30,7 @@
 
 using System.Collections.Generic;
 using System.Linq;
+using XenAdmin.Core;
 using XenAPI;
 
 namespace XenAdmin.Controls.CustomDataGraph
@@ -77,6 +78,9 @@ namespace XenAdmin.Controls.CustomDataGraph
             }
             else
             {
+                // A later poll may resolve a VIF absent from the original snapshot.
+                if (other.FriendlyName == other.DataSourceName)
+                    other.FriendlyName = set.FriendlyName;
                 other.InsertPointCollection(set.Points);
                 other.TrimEnd(MaxPoints);
             }
@@ -101,7 +105,7 @@ namespace XenAdmin.Controls.CustomDataGraph
         /// <summary>
         /// Asserts off the event thread, for use when copying off the updater thread. Invokes onto event thread to update the sets safely.
         /// </summary>
-        internal void CopyLoad(List<DataSet> setsAdded, List<Data_source> datasources)
+        internal void CopyLoad(List<DataSet> setsAdded, List<Data_source> datasources, RrdLegend legend)
         {
             Program.AssertOffEventThread();
             if (setsAdded == null)
@@ -109,7 +113,7 @@ namespace XenAdmin.Controls.CustomDataGraph
             foreach (DataSet set in setsAdded)
             {
                 Palette.LoadSetColor(set);
-                DataSet copy = new DataSet(set.XenObject, set.Hide, set.DataSourceName, datasources);
+                DataSet copy = new DataSet(set.XenObject, set.Hide, set.DataSourceName, datasources, legend);
                 foreach (DataPoint p in set.Points)
                     copy.AddPoint(new DataPoint(p.X,p.Y));
 

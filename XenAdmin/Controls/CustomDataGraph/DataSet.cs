@@ -53,12 +53,17 @@ namespace XenAdmin.Controls.CustomDataGraph
         public readonly IXenObject XenObject;
         public readonly string Id = "";
         public readonly string DataSourceName;
-        public string FriendlyName { get; }
+        public string FriendlyName { get; internal set; }
         private readonly int _multiplyingFactor = 1;
         public readonly DataRange CustomYRange = new DataRange(1, 0, 1, Unit.None, RangeScaleMode.Auto);
         public bool Hide { get; }
 
         public DataSet(IXenObject xo, bool hide, string datasourceName, List<Data_source> datasources)
+            : this(xo, hide, datasourceName, datasources, null)
+        {
+        }
+
+        internal DataSet(IXenObject xo, bool hide, string datasourceName, List<Data_source> datasources, RrdLegend legend)
         {
             XenObject = xo;
             Hide = datasourceName == "memory" || datasourceName == "memory_total_kib" || hide;
@@ -75,7 +80,7 @@ namespace XenAdmin.Controls.CustomDataGraph
             else if (datasourceName == "memory_internal_free")
                 FriendlyName = Helpers.GetFriendlyDataSourceName("memory_internal_used", xo);
             else
-                FriendlyName = Helpers.GetFriendlyDataSourceName(datasourceName, xo);
+                FriendlyName = Helpers.GetFriendlyDataSourceName(datasourceName, xo, legend);
 
             var units = datasources.FirstOrDefault(d => datasourceName == d.name_label)?.units;
 

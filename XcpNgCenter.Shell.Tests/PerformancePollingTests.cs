@@ -59,8 +59,7 @@ public sealed class PerformancePollingTests
         var requests = 0;
         using var maintainer = new ShellRrdMaintainer(host, action => action(),
             (_, _) => Task.FromResult<Stream>(requests++ == 0 ? stalled : healthy));
-        var inspect = typeof(ShellRrdMaintainer).GetMethod(incremental ? "RrdUpdateInspect" : "RrdFullInspect",
-            BindingFlags.Instance | BindingFlags.NonPublic)!.CreateDelegate<Func<XmlReader, IXenObject, Task>>(maintainer);
+        Func<XmlReader, RrdLegend, Task> inspect = incremental ? maintainer.RrdUpdateInspect : maintainer.RrdFullInspect;
 
         var failed = maintainer.GetAsync(_ => new Uri("http://synthetic.invalid/rrd"), inspect, host);
         Assert.False(await failed.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken));
@@ -96,8 +95,7 @@ public sealed class PerformancePollingTests
         using var input = new AsyncOnlyRrdStream(xml, timedReads ? 32 : 1,
             readTimeout: timedReads ? 1000 : Timeout.Infinite, readDelay: timedReads ? 50 : 0);
         using var maintainer = new ShellRrdMaintainer(host, action => action(), (_, _) => Task.FromResult<Stream>(input));
-        var inspect = typeof(ShellRrdMaintainer).GetMethod(incremental ? "RrdUpdateInspect" : "RrdFullInspect",
-            BindingFlags.Instance | BindingFlags.NonPublic)!.CreateDelegate<Func<XmlReader, IXenObject, Task>>(maintainer);
+        Func<XmlReader, RrdLegend, Task> inspect = incremental ? maintainer.RrdUpdateInspect : maintainer.RrdFullInspect;
 
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
         Assert.True(await maintainer.GetAsync(_ => new Uri("http://synthetic.invalid/rrd"), inspect, host));

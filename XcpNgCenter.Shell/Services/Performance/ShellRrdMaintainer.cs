@@ -249,7 +249,7 @@ public sealed class ShellRrdMaintainer : IDisposable, IAsyncDisposable
     }
 
     internal async System.Threading.Tasks.Task<bool> GetAsync(Func<IXenObject, Uri?> uriBuilder,
-        Func<XmlReader, IXenObject, AsyncTask> readerMethod, IXenObject xo)
+        Func<XmlReader, RrdLegend, AsyncTask> readerMethod, IXenObject xo)
     {
         _setsAdded = null;
         try
@@ -265,8 +265,9 @@ public sealed class ShellRrdMaintainer : IDisposable, IAsyncDisposable
             using var body = RrdReadTimeoutStream.Wrap(stream);
             using var reader = XmlReader.Create(body, new XmlReaderSettings { Async = true });
             _setsAdded = new List<RrdSeries>();
+            var legend = new RrdLegend(xo);
             while (!_cancel && await reader.ReadAsync().ConfigureAwait(false))
-                await readerMethod(reader, xo).ConfigureAwait(false);
+                await readerMethod(reader, legend).ConfigureAwait(false);
             return !_cancel;
         }
         catch (Exception) when (_token.IsCancellationRequested) { return false; }
@@ -326,7 +327,7 @@ public sealed class ShellRrdMaintainer : IDisposable, IAsyncDisposable
         }.Uri;
     }
 
-    private async AsyncTask RrdFullInspect(XmlReader reader, IXenObject xmo)
+    internal async AsyncTask RrdFullInspect(XmlReader reader, RrdLegend legend)
     {
         switch (reader.NodeType)
         {
@@ -374,7 +375,7 @@ public sealed class ShellRrdMaintainer : IDisposable, IAsyncDisposable
             case "name":
             {
                 var name = await reader.ReadContentAsStringAsync().ConfigureAwait(false);
-                _setsAdded.Add(CreateSeries(xmo, name, hideForeign: false));
+                _setsAdded.Add(CreateSeries(legend.Target, name, hideForeign: false, legend));
                 break;
             }
             case "step":
@@ -416,7 +417,7 @@ public sealed class ShellRrdMaintainer : IDisposable, IAsyncDisposable
         }
     }
 
-    private async AsyncTask RrdUpdateInspect(XmlReader reader, IXenObject xo)
+    internal async AsyncTask RrdUpdateInspect(XmlReader reader, RrdLegend legend)
     {
         if (reader.NodeType == XmlNodeType.Element)
         {
@@ -431,25 +432,11 @@ public sealed class ShellRrdMaintainer : IDisposable, IAsyncDisposable
         if (_lastNode == "entry")
         {
             var str = await reader.ReadContentAsStringAsync().ConfigureAwait(false);
-            RrdSeries? set = null;
-            if (RrdSeries.TryParseId(str, out var objType, out var objUuid, out var dsName))
-            {
-                if (objType == "host")
-                {
-                    var host = xo.Connection.Cache.Hosts.FirstOrDefault(h => h.uuid == objUuid);
-                    if (host != null)
-                        set = CreateSeries(host, dsName, hideForeign: (xo as Host)?.uuid != objUuid);
-                }
-                else if (objType == "vm")
-                {
-                    var vm = xo.Connection.Cache.VMs.FirstOrDefault(v => v.uuid == objUuid);
-                    if (vm != null)
-                        set = CreateSeries(vm, dsName, hideForeign: (xo as VM)?.uuid != objUuid);
-                }
-            }
-
-            set ??= new RrdSeries(str, str, str, null) { Hide = true };
-            _setsAdded.Add(set);
+            if (RrdSeries.TryParseId(str, out var objType, out var objUuid, out var dsName)
+                && legend.Resolve(objType, objUuid, out var hide) is { } owner)
+                _setsAdded.Add(CreateSeries(owner, dsName, hide, legend));
+            else
+                _setsAdded.Add(new RrdSeries(str, str, str, null) { Hide = true });
         }
         else if (_lastNode == "t")
         {
@@ -466,7 +453,7 @@ public sealed class ShellRrdMaintainer : IDisposable, IAsyncDisposable
         }
     }
 
-    internal RrdSeries CreateSeries(IXenObject xo, string dataSourceName, bool hideForeign)
+    internal RrdSeries CreateSeries(IXenObject xo, string dataSourceName, bool hideForeign, RrdLegend? legend = null)
     {
         var id = xo switch
         {
@@ -476,7 +463,7 @@ public sealed class ShellRrdMaintainer : IDisposable, IAsyncDisposable
         };
 
         var units = _dataSources.FirstOrDefault(d => d.name_label == dataSourceName)?.units;
-        var friendly = Helpers.GetFriendlyDataSourceName(dataSourceName, xo);
+        var friendly = Helpers.GetFriendlyDataSourceName(dataSourceName, xo, legend);
 
         return new RrdSeries(id, dataSourceName, friendly, units)
         {

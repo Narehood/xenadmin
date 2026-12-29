@@ -711,13 +711,18 @@ namespace XenAdmin.Core
 
         public static string GetFriendlyDataSourceName(string name, IXenObject iXenObject)
         {
+            return GetFriendlyDataSourceName(name, iXenObject, null);
+        }
+
+        public static string GetFriendlyDataSourceName(string name, IXenObject iXenObject, RrdLegend legend)
+        {
             if (iXenObject == null)
                 return name;
-            string s = GetFriendlyDataSourceName_(name, iXenObject);
+            string s = GetFriendlyDataSourceName_(name, iXenObject, legend);
             return string.IsNullOrEmpty(s) ? name : s;
         }
 
-        private static string GetFriendlyDataSourceName_(string name, IXenObject iXenObject)
+        private static string GetFriendlyDataSourceName_(string name, IXenObject iXenObject, RrdLegend legend)
         {
             Match m;
 
@@ -733,7 +738,7 @@ namespace XenAdmin.Core
             if (m.Success)
             {
                 string device = m.Groups[1].Value;
-                XenAPI.Network network = FindNetworkOfVIF(iXenObject, device);
+                XenAPI.Network network = FindNetworkOfVIF(iXenObject, device, legend);
                 return network == null
                            ? null //don't try to retrieve it in the FriendlyNames.
                            : FormatFriendly(string.Format("Label-performance.vif_{0}{1}",
@@ -923,9 +928,9 @@ namespace XenAdmin.Core
             return null;
         }
 
-        private static XenAPI.Network FindNetworkOfVIF(IXenObject iXenObject, string device)
+        private static XenAPI.Network FindNetworkOfVIF(IXenObject iXenObject, string device, RrdLegend legend)
         {
-            foreach (VIF vif in iXenObject.Connection.Cache.VIFs)
+            foreach (VIF vif in legend?.VifsFor(iXenObject) ?? iXenObject.Connection.Cache.VIFs)
             {
                 if (vif.device == device && (iXenObject is Host && ((Host)iXenObject).resident_VMs.Contains(vif.VM) || iXenObject is VM && vif.VM.opaque_ref == iXenObject.opaque_ref))
                 {
