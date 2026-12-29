@@ -46,6 +46,26 @@ public sealed class PerformanceChartRenderingTests(InfrastructureRenderingFixtur
     }
 
     [Fact]
+    public void PinSurvivesAGapBetweenTracesButSingleSamplesDoNotExtendThePlot()
+    {
+        PerformanceGraphRow Graph() => new("CPU", [
+            new("cpu0", "CPU 0", "#F07318", [new(5, 20), new(0, 10)]),
+            new("cpu1", "CPU 1", "#3DBE7A", [new(20, 80), new(15, 70)]),
+            new("cpu2", "CPU 2", "#5B9BD5", [new(30, 60)])
+        ], RrdArchiveInterval.FiveSecond);
+        var previous = Graph();
+        previous.PinnedTicks = 10;
+        var next = Graph();
+        PerformanceGraphRow.RestorePins([previous], [next]);
+        Assert.Equal(10, next.PinnedTicks);
+
+        previous.PinnedTicks = 25;
+        var outside = Graph();
+        PerformanceGraphRow.RestorePins([previous], [outside]);
+        Assert.Null(outside.PinnedTicks);
+    }
+
+    [Fact]
     public Task EveryCpuWrapsAndTracksThePointerWithoutMovingThePlot()
         => WithGraph(32, (window, items, graph) =>
         {

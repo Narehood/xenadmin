@@ -108,6 +108,24 @@ public partial class PerformanceGraphRow : ObservableObject
     [ObservableProperty]
     private long? _pinnedTicks;
 
+    // A saved selection includes sources that have not reported samples yet.
+    private IEnumerable<string> SelectedSources => Layout?.DataSourceLeaves ?? Series.Select(s => s.Id);
+
+    internal static (long Start, long End)? PlotRange(IReadOnlyList<PerformanceSeriesView> series)
+    {
+        // RrdSeries.MergePoints keeps samples newest first. Only traces span time.
+        var start = long.MaxValue;
+        var end = long.MinValue;
+        foreach (var item in series)
+        {
+            if (item.Points.Count < 2)
+                continue;
+            start = Math.Min(start, item.Points[^1].Ticks);
+            end = Math.Max(end, item.Points[0].Ticks);
+        }
+        return start <= end ? (start, end) : null;
+    }
+
     internal static void RestorePins(IReadOnlyList<PerformanceGraphRow> previous, IReadOnlyList<PerformanceGraphRow> rows)
     {
         if (!previous.Any(row => row.PinnedTicks != null))
@@ -118,14 +136,14 @@ public partial class PerformanceGraphRow : ObservableObject
         foreach (var row in rows)
         {
             var match = remaining.FindIndex(old => old.Interval == row.Interval && old.Title == row.Title
-                && old.Series.Select(s => s.Id).SequenceEqual(row.Series.Select(s => s.Id)));
+                && old.SelectedSources.SequenceEqual(row.SelectedSources));
             if (match < 0)
                 continue;
 
             var pin = remaining[match].PinnedTicks;
             remaining.RemoveAt(match);
-            if (pin is { } ticks && row.Series.Any(s => s.Points.Count > 1
-                && s.Points[^1].Ticks <= ticks && ticks <= s.Points[0].Ticks))
+            if (pin is { } ticks && PlotRange(row.Series) is { } range
+                && range.Start <= ticks && ticks <= range.End)
                 row.PinnedTicks = ticks;
         }
     }

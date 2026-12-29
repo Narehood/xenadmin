@@ -235,9 +235,7 @@ public sealed class PerformanceChart : Control
         var byteAxis = YAxisMax is > 0 && series.Count > 0 && series.All(s => s.Units == "bytes");
         var left = byteAxis ? 64 : 10;
         var plot = new Rect(left, 10, Math.Max(1, Bounds.Width - left - 10), Math.Max(1, Bounds.Height - 10 - 28));
-        // RrdSeries.MergePoints keeps each archive newest first.
-        var min = series.Count == 0 ? 0 : series.Min(s => s.Points[^1].Ticks);
-        var max = series.Count == 0 ? 0 : series.Max(s => s.Points[0].Ticks);
+        var (min, max) = PerformanceGraphRow.PlotRange(series) ?? (0L, 0L);
         return (plot, byteAxis, min, Math.Max(min + 1, max));
     }
 

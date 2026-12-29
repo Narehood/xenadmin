@@ -9,8 +9,10 @@ Last updated 2026-12-29 (local date). Avalonia performance readings and host det
 Commit `ba475a4d2` replaces the four-value summary and fixed-height hover
 list with a wrapping legend under each plot. A click pins the readings so
 the last CPU stays accessible while scrolling. Polls and layout edits restore
-the pin by title, ordered source IDs and interval while the time is still
-covered. Identical graphs match in display order. Each legend has a color
+the pin by title, ordered source selection and interval, including selected
+sources without samples. The chart and pin both use the span from the
+earliest to the latest plotted sample, even when traces have gaps.
+Identical graphs match in display order. Each legend has a color
 before its chart loads, then shares the chart's theme-adjusted brushes.
 PIF and VIF send and receive labels use decimal bits per second. Missing
 or unknown rate metadata defaults to bytes per second. Only the displayed
@@ -20,9 +22,10 @@ Host General reads cached CPU, hardware, BIOS and software fields. It uses
 the host's own CPU records for missing details and avoids guessing physical
 cores from logical processors alone. Available fields vary by host.
 
-`PerformanceChartRenderingTests` covers colors, reordering, duplicate graphs,
-resizing with 32 CPUs and scrolling through 256 pinned readings after a
-refresh. `NetworkPerformanceTests` covers host
+`GraphLayoutTests` checks pin restoration when two graphs look identical
+while a source is missing. `PerformanceChartRenderingTests` covers colors,
+gaps, reordering, duplicates, resizing with 32 CPUs and scrolling through
+256 pinned readings after a refresh. `NetworkPerformanceTests` covers host
 and VM rates, scaling, missing samples and mixed graphs. `HostGeneralSummaryTests`
 checks partial inventory and zero extra RPCs. A separate headless run used
 64 synthetic CPUs in dark and light themes. Live servers and physical
