@@ -8,6 +8,7 @@ using XenAdmin.Network;
 using XenAPI;
 using XcpNgCenter.Shell.Actions;
 using XcpNgCenter.Shell.Services.Performance;
+using XcpNgCenter.Shell.ViewModels;
 using Xunit;
 using Task = System.Threading.Tasks.Task;
 
@@ -152,6 +153,27 @@ public sealed class GraphLayoutTests
         Assert.Contains("no data sources", graphs[1].AvailabilityNotice);
         Assert.Equal("removed_source", Assert.Single(PerformanceGraphBuilder.DescribeLayout(graphs)[0].Leaves));
         Assert.DoesNotContain(graphs, graph => graph.Title == "Memory");
+    }
+
+    [Fact]
+    public void PinFollowsTheSavedSelectionWhenOnlyOneCpuHasSamples()
+    {
+        var f = new Fixture();
+        using var maintainer = new ShellRrdMaintainer(f.Host, action => action());
+        const RrdArchiveInterval interval = RrdArchiveInterval.FiveSecond;
+        var cpu = new RrdSeries("host:host-uuid:cpu0", "cpu0", "CPU 0", "(fraction)");
+        cpu.Points.AddRange([new(20, 50), new(10, 25)]);
+        maintainer.Archives[interval].Merge([cpu]);
+        var both = new GraphLayoutDefinition("CPU", ["cpu0", "cpu1"]);
+        var one = new GraphLayoutDefinition("CPU", ["cpu0"]);
+        var before = PerformanceGraphBuilder.BuildFromLayout(f.Host, maintainer, interval, [both, one]);
+        before[0].PinnedTicks = 15;
+        var moved = PerformanceGraphBuilder.BuildFromLayout(f.Host, maintainer, interval, [one, both]);
+
+        PerformanceGraphRow.RestorePins(before, moved);
+
+        Assert.Null(moved[0].PinnedTicks);
+        Assert.Equal(15, moved[1].PinnedTicks);
     }
 
     [Fact]

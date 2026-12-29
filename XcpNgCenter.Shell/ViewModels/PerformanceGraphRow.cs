@@ -1,10 +1,11 @@
-using System.Collections.ObjectModel;
+using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
 using XcpNgCenter.Shell.Services.Performance;
 
 namespace XcpNgCenter.Shell.ViewModels;
 
-public sealed class PerformanceSeriesView
+public sealed class PerformanceSeriesView : ObservableObject
 {
     public PerformanceSeriesView(
         string id,
@@ -29,6 +30,35 @@ public sealed class PerformanceSeriesView
     public string Units { get; }
     public string LayoutId { get; }
 
+    private ImmutableSolidColorBrush? _seriesBrush;
+    public ImmutableSolidColorBrush SeriesBrush
+    {
+        get => _seriesBrush ??= new(Color.Parse(ColorHex));
+        internal set => SetProperty(ref _seriesBrush, value);
+    }
+
+    private RrdPoint? _hoverSample;
+
+    internal RrdPoint? HoverSample
+    {
+        get => _hoverSample;
+        set
+        {
+            if (SetProperty(ref _hoverSample, value))
+                OnPropertyChanged(nameof(Readout));
+        }
+    }
+
+    public string Readout => HoverSample is { } sample ? FormatReading(sample) : LatestReading;
+    internal string LatestReading => Points.Count == 0 ? "" : FormatReading(Points[0]);
+
+    private string FormatReading(RrdPoint point)
+    {
+        var value = PerformanceValueFormatter.Format(point.Value, Units, Id);
+        return IsPercentUnit && point.Value >= 0 && double.IsFinite(point.Value)
+            ? $"{Name}: {value}%" : $"{Name}: {value}";
+    }
+
     public bool IsPercentUnit =>
         Units is "percent" or "(fraction)"
         || Units.Contains("percent", StringComparison.OrdinalIgnoreCase);
@@ -46,10 +76,12 @@ public partial class PerformanceGraphRow : ObservableObject
     {
         Title = title;
         Interval = interval;
-        Series = new ObservableCollection<PerformanceSeriesView>(series);
+        Series = Array.AsReadOnly(series.ToArray());
         YAxisMax = yAxisMax;
         HasData = series.Any(s => s.Points.Count > 0);
-        LatestSummary = BuildSummary(series);
+        LatestSummary = HasData
+            ? string.Join(" · ", series.Where(s => s.Points.Count > 0).Select(s => s.LatestReading))
+            : "Waiting for samples…";
         Layout = layout;
         AvailabilityNotice = availabilityNotice;
     }
@@ -67,26 +99,52 @@ public partial class PerformanceGraphRow : ObservableObject
     /// </summary>
     public double? YAxisMax { get; }
 
-    public ObservableCollection<PerformanceSeriesView> Series { get; }
+    public IReadOnlyList<PerformanceSeriesView> Series { get; }
 
     public bool HasData { get; }
 
     public string LatestSummary { get; }
 
-    private static string BuildSummary(IReadOnlyList<PerformanceSeriesView> series)
-    {
-        var parts = new List<string>();
-        foreach (var s in series.Take(4))
-        {
-            var latest = s.Points.FirstOrDefault();
-            if (latest.Ticks == 0 && latest.Value == 0 && s.Points.Count == 0)
-                continue;
-            if (s.Points.Count == 0)
-                continue;
-            parts.Add($"{s.Name}: {PerformanceValueFormatter.Format(latest.Value, s.Units)}");
-        }
+    [ObservableProperty]
+    private long? _pinnedTicks;
 
-        return parts.Count == 0 ? "Waiting for samples…" : string.Join(" · ", parts);
+    // A saved selection includes sources that have not reported samples yet.
+    private IEnumerable<string> SelectedSources => Layout?.DataSourceLeaves ?? Series.Select(s => s.Id);
+
+    internal static (long Start, long End)? PlotRange(IReadOnlyList<PerformanceSeriesView> series)
+    {
+        // RrdSeries.MergePoints keeps samples newest first. Only traces span time.
+        var start = long.MaxValue;
+        var end = long.MinValue;
+        foreach (var item in series)
+        {
+            if (item.Points.Count < 2)
+                continue;
+            start = Math.Min(start, item.Points[^1].Ticks);
+            end = Math.Max(end, item.Points[0].Ticks);
+        }
+        return start <= end ? (start, end) : null;
     }
 
+    internal static void RestorePins(IReadOnlyList<PerformanceGraphRow> previous, IReadOnlyList<PerformanceGraphRow> rows)
+    {
+        if (!previous.Any(row => row.PinnedTicks != null))
+            return;
+
+        // Layout edits can move graphs. Match identical copies in display order, once each.
+        var remaining = previous.ToList();
+        foreach (var row in rows)
+        {
+            var match = remaining.FindIndex(old => old.Interval == row.Interval && old.Title == row.Title
+                && old.SelectedSources.SequenceEqual(row.SelectedSources));
+            if (match < 0)
+                continue;
+
+            var pin = remaining[match].PinnedTicks;
+            remaining.RemoveAt(match);
+            if (pin is { } ticks && PlotRange(row.Series) is { } range
+                && range.Start <= ticks && ticks <= range.End)
+                row.PinnedTicks = ticks;
+        }
+    }
 }

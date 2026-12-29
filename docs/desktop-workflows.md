@@ -12,6 +12,20 @@ shows matching objects in the current inventory. Network results open the
 Network tab of the owning pool or standalone host. **Refresh** rereads the
 client cache. A reconnect may change object references, so reopen a stale result.
 
+## Inspect a host
+
+Select a host and open **General** to see its processor model, speed, socket
+and core counts, server model, BIOS, and software versions. The fields depend
+on what the host reports. Logical CPUs include hardware threads.
+
+Open **Performance** on a host or running VM to see the latest readings
+below each chart. The legend wraps as the window narrows. Move the pointer
+over the plot to read samples near the displayed time. Click to pin the
+readings while you scroll through a long list of CPUs. Click the plot again
+and move the pointer away to return to live readings. Pins expire when the
+time leaves the graph's range. Network send and receive rates use decimal
+bits per second, so 125,000 bytes per second displays as 1 Mbps.
+
 ## Review health
 
 **Health** shows host memory consumption and physical storage usage. Review

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using XcpNgCenter.Shell.Services;
 using XcpNgCenter.Shell.Services.Performance;
 using XcpNgCenter.Shell.ViewModels;
@@ -21,6 +22,15 @@ public sealed class PerformanceChart : Control
 
     public static readonly StyledProperty<double?> YAxisMaxProperty =
         AvaloniaProperty.Register<PerformanceChart, double?>(nameof(YAxisMax));
+
+    public static readonly StyledProperty<long?> PinnedTicksProperty =
+        AvaloniaProperty.Register<PerformanceChart, long?>(nameof(PinnedTicks));
+
+    public long? PinnedTicks
+    {
+        get => GetValue(PinnedTicksProperty);
+        set => SetValue(PinnedTicksProperty, value);
+    }
 
     public static readonly StyledProperty<bool> FillAreaProperty =
         AvaloniaProperty.Register<PerformanceChart, bool>(nameof(FillArea));
@@ -80,7 +90,7 @@ public sealed class PerformanceChart : Control
     }
 
     private Point? _pointer;
-    private bool _pointerInside;
+    private long? _hoverTicks;
     private static FontFamily? _chartFontFamily;
 
     static PerformanceChart()
@@ -153,27 +163,94 @@ public sealed class PerformanceChart : Control
         set => SetValue(FillAreaProperty, value);
     }
 
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        var point = e.GetCurrentPoint(this);
+        if (!point.Properties.IsLeftButtonPressed)
+            return;
+
+        UpdateHover(point.Position);
+        if (_hoverTicks is { } ticks)
+        {
+            SetCurrentValue(PinnedTicksProperty, PinnedTicks == null ? ticks : null);
+            e.Handled = true;
+        }
+    }
+
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        _pointer = e.GetPosition(this);
-        _pointerInside = true;
-        InvalidateVisual();
+        UpdateHover(e.GetPosition(this));
     }
 
     protected override void OnPointerEntered(PointerEventArgs e)
     {
         base.OnPointerEntered(e);
-        _pointerInside = true;
-        _pointer = e.GetPosition(this);
-        InvalidateVisual();
+        UpdateHover(e.GetPosition(this));
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
-        _pointerInside = false;
-        _pointer = null;
+        UpdateHover(null);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (_pointer != null)
+            UpdateHover(null);
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == SeriesProperty && change.OldValue is IEnumerable<PerformanceSeriesView> old)
+            foreach (var series in old)
+                series.HoverSample = null;
+
+        if ((change.Property == PlotColorProperty || change.Property == SeriesProperty) && Series is { } seriesList)
+        {
+            // Large CPU graphs repeat a small palette. Share one brush per color.
+            var brushes = new Dictionary<string, ImmutableSolidColorBrush>();
+            foreach (var item in seriesList)
+            {
+                if (!brushes.TryGetValue(item.ColorHex, out var brush))
+                    brushes[item.ColorHex] = brush = new(ReadableSeriesColor(item.ColorHex, PlotColor));
+                item.SeriesBrush = brush;
+            }
+        }
+
+        if (change.Property == PinnedTicksProperty || change.Property == SeriesProperty ||
+            (_pointer != null && (change.Property == BoundsProperty || change.Property == YAxisMaxProperty)))
+            UpdateHover(_pointer);
+    }
+
+    private List<PerformanceSeriesView> PlottedSeries() =>
+        Series?.Where(s => s.Points.Count > 1).ToList() ?? [];
+
+    private (Rect Plot, bool ByteAxis, long MinX, long MaxX) GetPlot(List<PerformanceSeriesView> series)
+    {
+        var byteAxis = YAxisMax is > 0 && series.Count > 0 && series.All(s => s.Units == "bytes");
+        var left = byteAxis ? 64 : 10;
+        var plot = new Rect(left, 10, Math.Max(1, Bounds.Width - left - 10), Math.Max(1, Bounds.Height - 10 - 28));
+        var (min, max) = PerformanceGraphRow.PlotRange(series) ?? (0L, 0L);
+        return (plot, byteAxis, min, Math.Max(min + 1, max));
+    }
+
+    // Update the wrapping legend on input, outside Render. Relayout of the
+    // legend below the plot never moves the chart under the pointer.
+    private void UpdateHover(Point? pointer)
+    {
+        _pointer = pointer;
+        var series = PlottedSeries();
+        var (plot, _, minX, maxX) = GetPlot(series);
+        _hoverTicks = PinnedTicks;
+        if (_hoverTicks == null && series.Count != 0 && pointer is { } pt && plot.Contains(pt))
+            _hoverTicks = minX + (long)((pt.X - plot.X) / plot.Width * (maxX - minX));
+        foreach (var item in series)
+            item.HoverSample = _hoverTicks is { } ticks ? Nearest(item.Points, ticks) : null;
         InvalidateVisual();
     }
 
@@ -181,21 +258,11 @@ public sealed class PerformanceChart : Control
     {
         base.Render(context);
 
-        var bounds = Bounds;
-        if (bounds.Width < 8 || bounds.Height < 8)
+        if (Bounds.Width < 8 || Bounds.Height < 8)
             return;
 
-        var seriesList = Series?.Where(s => s.Points.Count > 1).ToList() ?? [];
-        var byteAxis = YAxisMax is > 0 && seriesList.Count > 0 && seriesList.All(s => s.Units == "bytes");
-        var padL = byteAxis ? 64 : 10;
-        const double padR = 10;
-        const double padT = 10;
-        const double padB = 28; // room for time labels
-        var plot = new Rect(
-            padL,
-            padT,
-            Math.Max(1, bounds.Width - padL - padR),
-            Math.Max(1, bounds.Height - padT - padB));
+        var seriesList = PlottedSeries();
+        var (plot, byteAxis, minX, maxX) = GetPlot(seriesList);
 
         context.FillRectangle(new SolidColorBrush(PlotColor), plot, 4);
 
@@ -212,16 +279,12 @@ public sealed class PerformanceChart : Control
             return;
         }
 
-        var minX = seriesList.SelectMany(s => s.Points).Min(p => p.Ticks);
-        var maxX = seriesList.SelectMany(s => s.Points).Max(p => p.Ticks);
         var fixedMax = YAxisMax;
         var maxY = fixedMax is > 0
             ? fixedMax.Value
             : seriesList.SelectMany(s => s.Points).Where(p => p.Value >= 0).DefaultIfEmpty(new(0, 1)).Max(p => p.Value);
         if (maxY <= 0)
             maxY = 1;
-        if (maxX <= minX)
-            maxX = minX + 1;
 
         var gridPen = new Pen(new SolidColorBrush(GridColor), 1);
         for (var i = 1; i < 4; i++)
@@ -237,8 +300,8 @@ public sealed class PerformanceChart : Control
 
         foreach (var series in seriesList)
         {
-            var color = ReadableSeriesColor(series.ColorHex, PlotColor);
-            var pen = new Pen(new SolidColorBrush(color), 1.75);
+            var brush = series.SeriesBrush;
+            var pen = new Pen(brush, 1.75);
             var points = series.Points
                 .Where(p => p.Value >= 0)
                 .OrderBy(p => p.Ticks)
@@ -265,6 +328,7 @@ public sealed class PerformanceChart : Control
                     fillContext.EndFigure(true);
                 }
 
+                var color = brush.Color;
                 context.DrawGeometry(
                     new SolidColorBrush(Color.FromArgb(42, color.R, color.G, color.B)),
                     null,
@@ -289,8 +353,8 @@ public sealed class PerformanceChart : Control
             context.DrawGeometry(null, pen, geo);
         }
 
-        if (_pointerInside && _pointer is { } pt && plot.Contains(pt))
-            DrawHover(context, plot, seriesList, minX, maxX, maxY, pt);
+        if (_hoverTicks is { } ticks)
+            DrawHover(context, plot, seriesList, minX, maxX, maxY, ticks);
     }
 
     private void DrawYAxis(DrawingContext context, Rect plot, double maxY, bool byteAxis)
@@ -360,72 +424,38 @@ public sealed class PerformanceChart : Control
         long minX,
         long maxX,
         double maxY,
-        Point pt)
+        long hoverTicks)
     {
-        var hoverTicks = minX + (long)((pt.X - plot.X) / plot.Width * (maxX - minX));
+        var pt = new Point(MapX(plot, hoverTicks, minX, maxX), PinnedTicks != null ? plot.Y : _pointer?.Y ?? plot.Y);
         var crossPen = new Pen(new SolidColorBrush(Color.FromArgb(128, AccentColor.R, AccentColor.G, AccentColor.B)), 1.25);
         context.DrawLine(crossPen, new Point(pt.X, plot.Y), new Point(pt.X, plot.Bottom));
 
-        var lines = new List<(string Text, Color Color)>();
-        var stamp = LocalDisplayTime(hoverTicks);
-        lines.Add((FormatHoverTime(stamp), TitleColor));
-
         foreach (var series in seriesList)
         {
-            var points = series.Points.Where(p => p.Value >= 0).OrderBy(p => p.Ticks).ToList();
-            if (points.Count == 0)
+            if (series.HoverSample is not { } sample)
                 continue;
-
-            var sample = Nearest(points, hoverTicks);
-            var color = ReadableSeriesColor(series.ColorHex, PlotColor);
             var x = MapX(plot, sample.Ticks, minX, maxX);
             var y = MapY(plot, sample.Value, maxY);
-            context.DrawEllipse(new SolidColorBrush(color), null, new Point(x, y), 3.5, 3.5);
-            lines.Add(($"{series.Name}: {PerformanceValueFormatter.Format(sample.Value, series.Units)}", color));
+            context.DrawEllipse(series.SeriesBrush, null, new Point(x, y), 3.5, 3.5);
         }
 
-        DrawTooltip(context, plot, pt, lines);
-    }
-
-    private void DrawTooltip(
-        DrawingContext context,
-        Rect plot,
-        Point pt,
-        List<(string Text, Color Color)> lines)
-    {
-        if (lines.Count == 0)
-            return;
-
-        const double pad = 8;
-        const double lineH = 16;
-        var texts = lines.Select(l => new FormattedText(
-            l.Text,
+        // Only the timestamp floats over the plot, regardless of the CPU count.
+        var text = new FormattedText(
+            (PinnedTicks != null ? "Pinned · " : "") + LocalDisplayTime(hoverTicks).ToString("G"),
             System.Globalization.CultureInfo.CurrentCulture,
             FlowDirection.LeftToRight,
             ChartTypeface,
             11,
-            new SolidColorBrush(ShellAppearance.ReadableColor(l.Color, TooltipColor)))).ToList();
-
-        var width = texts.Max(t => t.Width) + pad * 2;
-        var height = texts.Count * lineH + pad * 2 - 2;
-
-        var boxX = pt.X + 14;
-        var boxY = pt.Y - height - 8;
-        if (boxX + width > plot.Right)
-            boxX = pt.X - width - 14;
-        if (boxY < plot.Y)
-            boxY = pt.Y + 14;
-        if (boxX < plot.X)
-            boxX = plot.X + 4;
-        if (boxY + height > plot.Bottom)
-            boxY = plot.Bottom - height - 4;
-
+            new SolidColorBrush(ShellAppearance.ReadableColor(TitleColor, TooltipColor)));
+        const double pad = 8;
+        var width = text.Width + pad * 2;
+        var height = text.Height + pad * 2;
+        var boxX = pt.X + 14 + width <= plot.Right ? pt.X + 14 : Math.Max(plot.X, pt.X - width - 14);
+        var boxY = Math.Max(plot.Y, pt.Y - height - 8);
         var box = new Rect(boxX, boxY, width, height);
         context.FillRectangle(new SolidColorBrush(TooltipColor), box, 6);
         context.DrawRectangle(new Pen(new SolidColorBrush(AccentColor), 1), box, 6);
-
-        for (var i = 0; i < texts.Count; i++)
-            context.DrawText(texts[i], new Point(boxX + pad, boxY + pad + i * lineH - 1));
+        context.DrawText(text, new Point(boxX + pad, boxY + pad));
     }
 
     private static (int TickCount, string Format) ResolveAxisStyle(RrdArchiveInterval interval, TimeSpan span)
@@ -441,20 +471,21 @@ public sealed class PerformanceChart : Control
     internal static DateTime LocalDisplayTime(long utcTicks, TimeZoneInfo? timeZone = null)
         => TimeZoneInfo.ConvertTimeFromUtc(new DateTime(utcTicks, DateTimeKind.Utc), timeZone ?? TimeZoneInfo.Local);
 
-    private static string FormatHoverTime(DateTime local)
-        => local.ToString("g");
-
-    private static RrdPoint Nearest(IReadOnlyList<RrdPoint> points, long ticks)
+    private static RrdPoint? Nearest(IReadOnlyList<RrdPoint> points, long ticks)
     {
-        var best = points[0];
-        var bestDist = Math.Abs(best.Ticks - ticks);
-        for (var i = 1; i < points.Count; i++)
+        RrdPoint? best = null;
+        var bestDistance = long.MaxValue;
+        for (var i = 0; i < points.Count; i++)
         {
-            var d = Math.Abs(points[i].Ticks - ticks);
-            if (d < bestDist)
+            var point = points[i];
+            if (point.Value < 0 || !double.IsFinite(point.Value))
+                continue;
+            var distance = Math.Abs(point.Ticks - ticks);
+            // Newest first, so keep the earlier sample on a tie.
+            if (distance <= bestDistance)
             {
-                best = points[i];
-                bestDist = d;
+                best = point;
+                bestDistance = distance;
             }
         }
 

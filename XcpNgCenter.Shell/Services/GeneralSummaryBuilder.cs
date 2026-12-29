@@ -1,3 +1,4 @@
+using System.Globalization;
 using XenAdmin;
 using XenAdmin.Core;
 using XenAdmin.Model;
@@ -85,9 +86,10 @@ public static class GeneralSummaryBuilder
             new("Address", IdentifierPrivacy.Address(string.IsNullOrWhiteSpace(host.address) ? host.hostname : host.address)),
             new("Role", Helpers.HostIsCoordinator(host) ? "Coordinator" : "Member"),
             new("Product", FormatHostProduct(host)),
-            new("Enabled", FormatHostEnabled(host)),
-            new("CPUs", host.CpuCount().ToString())
+            new("Enabled", FormatHostEnabled(host))
         };
+
+        AddHostCpu(rows, conn, host);
 
         var metrics = conn.Resolve(host.metrics);
         if (metrics != null)
@@ -95,6 +97,19 @@ public static class GeneralSummaryBuilder
             rows.Add(new("Memory total", Util.MemorySizeStringSuitableUnits(metrics.memory_total, true)));
             rows.Add(new("Memory free", Util.MemorySizeStringSuitableUnits(host.memory_available_calc(), true)));
         }
+
+        var bios = host.bios_strings;
+        var software = host.software_version;
+        AddHostDetail(rows, "Manufacturer", bios?.GetValueOrDefault("system-manufacturer"),
+            software?.GetValueOrDefault("oem_manufacturer"));
+        AddHostDetail(rows, "Server model", bios?.GetValueOrDefault("system-product-name"),
+            software?.GetValueOrDefault("oem_model"));
+        AddHostDetail(rows, "BIOS vendor", bios?.GetValueOrDefault("bios-vendor"));
+        AddHostDetail(rows, "BIOS version", bios?.GetValueOrDefault("bios-version"));
+        AddHostDetail(rows, "Build number", host.BuildNumberRaw());
+        AddHostDetail(rows, "Xen version", software?.GetValueOrDefault("xen"));
+        AddHostDetail(rows, "XAPI version", host.GetXapiVersion(), software?.GetValueOrDefault("xapi"));
+        AddHostDetail(rows, "Linux kernel", software?.GetValueOrDefault("linux"));
 
         var uptime = host.Uptime();
         if (uptime != null)
@@ -119,11 +134,88 @@ public static class GeneralSummaryBuilder
         rows.Add(new("UUID", IdentifierPrivacy.Uuid(host.uuid)));
         AddTags(rows, host);
 
-        var description = host.Description();
+        var description = software == null ? host.name_description : host.Description();
         if (!string.IsNullOrWhiteSpace(description))
             rows.Add(new("Description", description));
 
         return rows;
+    }
+
+    private static void AddHostCpu(List<GeneralPropertyRow> rows, IXenConnection conn, Host host)
+    {
+        var info = host.cpu_info;
+        var model = Reported(info?.GetValueOrDefault("modelname"));
+        var vendor = Reported(info?.GetValueOrDefault("vendor"));
+        decimal.TryParse(info?.GetValueOrDefault("speed")?.Trim(), NumberStyles.AllowDecimalPoint,
+            CultureInfo.InvariantCulture, out var speed);
+
+        // Older hosts may only have individual CPU records. Resolve just the missing fields from this host.
+        if (host.host_CPUs is { } cpus)
+        {
+            foreach (var cpuRef in cpus)
+            {
+                if (model != null && vendor != null && speed > 0)
+                    break;
+                if (conn.Resolve(cpuRef) is not { } cpu)
+                    continue;
+                model ??= Reported(cpu.modelname);
+                vendor ??= Reported(cpu.vendor);
+                if (speed <= 0 && cpu.speed > 0)
+                    speed = cpu.speed;
+            }
+        }
+
+        AddHostDetail(rows, "CPU model", model);
+        AddHostDetail(rows, "CPU vendor", vendor);
+        if (speed > 0)
+            rows.Add(new("CPU speed", $"{speed:0.###} MHz"));
+
+        var logical = host.CpuCount();
+        if (logical <= 0)
+            logical = host.host_CPUs?.Count ?? 0;
+        var sockets = host.CpuSockets();
+        var threads = Topology("threads_per_core");
+        var cores = Topology("cores_per_socket");
+        // CpuCount includes SMT threads. Dividing by sockets alone can double the physical core count.
+        if (cores == 0 && logical > 0 && sockets > 0 && threads > 0 && logical % ((long)sockets * threads) == 0)
+            cores = logical / sockets / threads;
+
+        AddCount("Logical CPUs", logical);
+        AddCount("CPU sockets", sockets);
+        AddCount("Cores per socket", cores);
+        AddCount("Threads per core", threads);
+        AddCount("NUMA nodes", Topology("nr_nodes"));
+
+        int Topology(string key)
+        {
+            if (int.TryParse(info?.GetValueOrDefault(key), out var count) && count > 0)
+                return count;
+            return int.TryParse(host.cpu_configuration?.GetValueOrDefault(key), out count) && count > 0 ? count : 0;
+        }
+
+        void AddCount(string label, int count)
+        {
+            if (count > 0)
+                rows.Add(new(label, count.ToString()));
+        }
+    }
+
+    private static readonly HashSet<string> MissingHostValues = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "unknown", "(unknown)", "N/A", "None", "Not Specified", "Default string", "To Be Filled By O.E.M.",
+        "System Manufacturer", "System Product Name"
+    };
+
+    private static string? Reported(string? value)
+    {
+        var trimmed = value?.Trim();
+        return string.IsNullOrEmpty(trimmed) || MissingHostValues.Contains(trimmed) ? null : trimmed;
+    }
+
+    private static void AddHostDetail(List<GeneralPropertyRow> rows, string label, string? value, string? fallback = null)
+    {
+        if ((Reported(value) ?? Reported(fallback)) is { } detail)
+            rows.Add(new(label, detail));
     }
 
     private static IReadOnlyList<GeneralPropertyRow> BuildVm(IXenConnection conn, InfraTreeNode node)
@@ -229,9 +321,11 @@ public static class GeneralSummaryBuilder
 
     private static string FormatHostProduct(Host host)
     {
-        var brand = host.ProductBrand() ?? "XCP-ng";
-        var version = host.ProductVersionText() ?? host.ProductVersion() ?? string.Empty;
-        return string.IsNullOrWhiteSpace(version) ? brand : $"{brand} {version}";
+        var brand = Reported(host.ProductBrand());
+        var version = Reported(host.ProductVersionText()) ?? Reported(host.ProductVersion());
+        if (brand == null)
+            return version ?? "—";
+        return version == null ? brand : $"{brand} {version}";
     }
 
     private static string FormatHostEnabled(Host host)
