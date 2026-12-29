@@ -1,8 +1,29 @@
 # Astra / Astro handoff
 
-Last updated 2026-12-26 (local date). WinForms Search metric polling.
+Last updated 2026-12-29 (local date). Avalonia performance readings and host details.
 
 ## Start here
+
+### Performance readings and host details (2026-12-29)
+
+Commit `cebaeda49` replaces the four-value summary and fixed-height hover
+list with a wrapping legend under each plot. A click pins the readings so
+the last CPU stays accessible while scrolling. A poll restores the pin for
+the same graph, source IDs and range while the time is still covered.
+PIF and VIF send and receive labels use decimal bits per second. Missing
+or unknown rate metadata defaults to bytes per second. Only the displayed
+value changes, preserving the relative scale of mixed disk/network graphs.
+
+Host General reads cached CPU, hardware, BIOS and software fields. It uses
+the host's own CPU records for missing details and avoids guessing physical
+cores from logical processors alone. Available fields vary by host.
+
+`PerformanceChartRenderingTests` exercises resizing with 32 CPUs and pinning,
+refreshing and scrolling through 256. `NetworkPerformanceTests` covers host
+and VM rates, scaling, missing samples and mixed graphs. `HostGeneralSummaryTests`
+checks partial inventory and zero extra RPCs. A separate headless run used
+64 synthetic CPUs in dark and light themes. Live servers and physical
+desktops remain unverified.
 
 ### WinForms Search metric polling (2026-12-26)
 
