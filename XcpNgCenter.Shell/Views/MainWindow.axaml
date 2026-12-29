@@ -1310,10 +1310,13 @@
                                   IsEnabled="{Binding CanEditPerformanceLayout}" />
                         </StackPanel>
                       </DockPanel>
-                      <TextBlock Text="{Binding PerformanceStatusMessage}"
-                                 FontSize="12"
-                                 Foreground="{DynamicResource Brush.TextMuted}"
-                                 TextWrapping="Wrap" />
+                      <WrapPanel ItemSpacing="12" LineSpacing="4">
+                        <TextBlock Text="{Binding PerformanceStatusMessage}" FontSize="12"
+                                   Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
+                        <TextBlock Text="Click a graph to pin or release its readings." FontSize="12"
+                                   IsVisible="{Binding HasPerformanceGraphs}"
+                                   Foreground="{DynamicResource Brush.TextMuted}" TextWrapping="Wrap" />
+                      </WrapPanel>
                     </StackPanel>
                     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
                       <StackPanel Spacing="16" Margin="0,0,4,0">
@@ -1323,33 +1326,44 @@
                         <TextBlock Text="Waiting for graph series…"
                                    Foreground="{DynamicResource Brush.TextMuted}"
                                    IsVisible="{Binding ShowPerformanceWaiting}" />
-                        <ItemsControl ItemsSource="{Binding PerformanceGraphs}"
+                        <ItemsControl x:Name="PerformanceGraphItems" ItemsSource="{Binding PerformanceGraphs}"
                                       IsVisible="{Binding HasPerformanceGraphs}">
                           <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="vm:PerformanceGraphRow">
                               <StackPanel Spacing="6" Margin="0,0,0,8">
-                                <DockPanel>
-                                  <TextBlock Text="{Binding Title}"
-                                             FontWeight="SemiBold"
-                                             FontSize="13" />
-                                  <TextBlock DockPanel.Dock="Right"
-                                             Text="{Binding LatestSummary}"
-                                             FontSize="11"
-                                             Foreground="{DynamicResource Brush.TextMuted}"
-                                             TextTrimming="CharacterEllipsis"
-                                             Margin="12,0,0,0"
-                                             MaxWidth="420"
-                                             HorizontalAlignment="Right" />
-                                </DockPanel>
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding AvailabilityNotice}"
+                                           IsVisible="{Binding AvailabilityNotice.Length}"
                                            FontSize="11"
                                            TextWrapping="Wrap"
                                            Foreground="{DynamicResource Brush.TextMuted}" />
-                                 <controls:PerformanceChart Height="180"
-                                                            Series="{Binding Series}"
-                                                            Interval="{Binding Interval}"
-                                                            FillArea="{Binding #RootWindow.((vm:MainViewModel)DataContext).FillPerformanceGraphAreas}"
-                                                            YAxisMax="{Binding YAxisMax}" />
+                                <controls:PerformanceChart Height="180"
+                                                           Series="{Binding Series}"
+                                                           PinnedTicks="{Binding PinnedTicks, Mode=TwoWay}"
+                                                           Interval="{Binding Interval}"
+                                                           FillArea="{Binding #RootWindow.((vm:MainViewModel)DataContext).FillPerformanceGraphAreas}"
+                                                           YAxisMax="{Binding YAxisMax}"
+                                                           AutomationProperties.Name="{Binding Title}"
+                                                           AutomationProperties.HelpText="{Binding LatestSummary}" />
+                                <ItemsControl ItemsSource="{Binding Series}" Margin="10,0">
+                                  <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                      <WrapPanel ItemSpacing="10" LineSpacing="5" />
+                                    </ItemsPanelTemplate>
+                                  </ItemsControl.ItemsPanel>
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:PerformanceSeriesView">
+                                      <!-- Keep CPU positions stable as percentages change. -->
+                                      <Grid MinWidth="104" ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                        <Ellipse Width="7" Height="7" Fill="{Binding SeriesBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Readout}" FontSize="12"
+                                                   TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextPrimary}" />
+                                      </Grid>
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="{Binding LatestSummary}" IsVisible="{Binding !HasData}"
+                                           FontSize="11" Foreground="{DynamicResource Brush.TextMuted}" />
                               </StackPanel>
                             </DataTemplate>
                           </ItemsControl.ItemTemplate>

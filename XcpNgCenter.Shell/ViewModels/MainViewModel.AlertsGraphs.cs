@@ -402,10 +402,12 @@ public partial class MainViewModel
     {
         var xo = ResolvePerformanceTarget(SelectedInfraNode ?? _pinnedInfraNode);
         var interval = SelectedPerformanceRange?.Interval ?? RrdArchiveInterval.FiveSecond;
-        PerformanceGraphs.Clear();
         var rows = savedLayout == null || xo == null
             ? PerformanceGraphBuilder.Build(xo, _rrdMaintainer, interval)
             : PerformanceGraphBuilder.BuildFromLayout(xo, _rrdMaintainer, interval, savedLayout);
+        for (var i = 0; i < Math.Min(rows.Count, PerformanceGraphs.Count); i++)
+            rows[i].RestorePin(PerformanceGraphs[i]);
+        PerformanceGraphs.Clear();
         foreach (var row in rows)
             PerformanceGraphs.Add(row);
 

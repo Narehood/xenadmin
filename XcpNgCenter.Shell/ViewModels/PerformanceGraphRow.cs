@@ -1,10 +1,11 @@
 using System.Collections.ObjectModel;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using XcpNgCenter.Shell.Services.Performance;
 
 namespace XcpNgCenter.Shell.ViewModels;
 
-public sealed class PerformanceSeriesView
+public sealed class PerformanceSeriesView : ObservableObject
 {
     public PerformanceSeriesView(
         string id,
@@ -29,6 +30,35 @@ public sealed class PerformanceSeriesView
     public string Units { get; }
     public string LayoutId { get; }
 
+    private ISolidColorBrush? _seriesBrush;
+    public ISolidColorBrush? SeriesBrush
+    {
+        get => _seriesBrush;
+        internal set => SetProperty(ref _seriesBrush, value);
+    }
+
+    private RrdPoint? _hoverSample;
+
+    internal RrdPoint? HoverSample
+    {
+        get => _hoverSample;
+        set
+        {
+            if (SetProperty(ref _hoverSample, value))
+                OnPropertyChanged(nameof(Readout));
+        }
+    }
+
+    public string Readout => HoverSample is { } sample ? FormatReading(sample) : LatestReading;
+    internal string LatestReading => Points.Count == 0 ? "" : FormatReading(Points[0]);
+
+    private string FormatReading(RrdPoint point)
+    {
+        var value = PerformanceValueFormatter.Format(point.Value, Units, Id);
+        return IsPercentUnit && point.Value >= 0 && double.IsFinite(point.Value)
+            ? $"{Name}: {value}%" : $"{Name}: {value}";
+    }
+
     public bool IsPercentUnit =>
         Units is "percent" or "(fraction)"
         || Units.Contains("percent", StringComparison.OrdinalIgnoreCase);
@@ -49,7 +79,9 @@ public partial class PerformanceGraphRow : ObservableObject
         Series = new ObservableCollection<PerformanceSeriesView>(series);
         YAxisMax = yAxisMax;
         HasData = series.Any(s => s.Points.Count > 0);
-        LatestSummary = BuildSummary(series);
+        LatestSummary = HasData
+            ? string.Join(" · ", series.Where(s => s.Points.Count > 0).Select(s => s.LatestReading))
+            : "Waiting for samples…";
         Layout = layout;
         AvailabilityNotice = availabilityNotice;
     }
@@ -73,20 +105,15 @@ public partial class PerformanceGraphRow : ObservableObject
 
     public string LatestSummary { get; }
 
-    private static string BuildSummary(IReadOnlyList<PerformanceSeriesView> series)
+    [ObservableProperty]
+    private long? _pinnedTicks;
+
+    // Polls replace rows. Keep a pin only while the same graph still covers that time.
+    internal void RestorePin(PerformanceGraphRow previous)
     {
-        var parts = new List<string>();
-        foreach (var s in series.Take(4))
-        {
-            var latest = s.Points.FirstOrDefault();
-            if (latest.Ticks == 0 && latest.Value == 0 && s.Points.Count == 0)
-                continue;
-            if (s.Points.Count == 0)
-                continue;
-            parts.Add($"{s.Name}: {PerformanceValueFormatter.Format(latest.Value, s.Units)}");
-        }
-
-        return parts.Count == 0 ? "Waiting for samples…" : string.Join(" · ", parts);
+        if (previous.PinnedTicks is { } ticks && Interval == previous.Interval && Title == previous.Title
+            && Series.Select(s => s.Id).SequenceEqual(previous.Series.Select(s => s.Id))
+            && Series.Any(s => s.Points.Count > 1 && s.Points[^1].Ticks <= ticks && ticks <= s.Points[0].Ticks))
+            PinnedTicks = ticks;
     }
-
 }
