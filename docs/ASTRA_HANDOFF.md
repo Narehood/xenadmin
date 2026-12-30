@@ -6,7 +6,7 @@ Last updated 2026-12-30 (local date). Virtualized Avalonia infrastructure tree; 
 
 ### Virtualized infrastructure tree (2026-12-30)
 
-Commit `ca975a65b` replaces the Avalonia infrastructure `TreeView`, which
+PR #103 replaces the Avalonia infrastructure `TreeView`, which
 realized a container for every row, with `InfrastructureTree`. It shows the
 visible rows of the same `InfraTreeNode` model in a virtualizing list, so only
 the rows in the viewport have containers. `InfrastructureTreeProjection`
@@ -26,14 +26,22 @@ child), Enter, +/-/*, Ctrl for the subtree, and now Home/End/PageUp/PageDown,
 which did nothing in the tree view. Focus stays in the tree when the focused
 row is recycled or hidden. Automation reports a tree, tree items with
 ExpandCollapse, position in set and size of set; the level is in the help
-text because AT-SPI only reads levels from headings. Rows keep the Fluent
-tree view's 33 px height, 16 px indent, chevron, icon and two text lines.
+text because AT-SPI only reads levels from headings. A recycled row's peer
+raises name, status, help text and expand state changes for its new node.
+Rows keep the Fluent tree view's 33 px height, 16 px indent, chevron, icon
+and two text lines, and its item chrome (`ListBoxItem.infrastructure` in
+`MainWindow.axaml`): the `TreeViewItem*` state brushes and transparent 1 px
+border. The window's `TreeViewItem ... Border#SelectionBorder` styles match
+nothing in Fluent 12; the old tree drew those `TreeViewItem*` brushes.
 
 `InfrastructureTreeProjectionTests` cover nested moves, replacements, resets,
 hidden mutations and updater migrations (no node shown twice).
 `InfrastructureTreeRenderingTests` cover 5,000 VMs with bounded realization,
-row layout parity, the selection pin, migration and anchor scrolling,
-keyboard and focus across recycled rows, automation, and right-click. The
+row layout parity, selected and pointer-over brushes in both themes, the
+selection pin, migration and anchor scrolling, keyboard and focus across
+recycled rows, automation of recycled rows, and right-click. Headless
+renders of normal, selected, hover and selected-hover rows in dark and light
+are pixel-identical to the tree view's. The
 UiProbe `--modernization` run asserts bounded realized rows. It passes with
 390 checks under Avalonia headless on Linux, but its own entry point still
 requires Windows.
@@ -58,8 +66,9 @@ five alternating runs are 0.97-1.08x. Down/Up, 30x Down, toggling a host or
 the pool and selecting a nearby VM are 0.87-1.02x.
 
 Remaining limitations: rows are realized while scrolling. A jump to the end
-of 5,000 VMs costs 36 ms instead of 30 ms (1.21x), and one page costs 33 ms
-instead of 30 ms. Selecting a distant VM at 4/100 costs 72 ms instead of
+of 5,000 VMs costs 36 ms instead of 30 ms (1.20x), and one page costs 35 ms
+instead of 30 ms (1.17x, 0.8 MiB; the tree view item chrome adds about 3 ms
+of that). Selecting a distant VM at 4/100 costs 72 ms instead of
 56 ms (1.29x); at 64/5,000 it is 1.03x. Most of that cost is Avalonia's
 `VirtualizingStackPanel` detaching and reattaching recycled rows. Thirty Down
 presses allocate 111 MiB instead of 51 MiB. Home/End and PageUp/PageDown now

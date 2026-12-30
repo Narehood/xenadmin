@@ -4,10 +4,12 @@ using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -90,6 +92,60 @@ public sealed class InfrastructureTreeRenderingTests(InfrastructureRenderingFixt
             Assert.Empty(row.GetVisualDescendants().OfType<ToggleButton>());
             Assert.Equal("Replacement", Assert.Single(row.GetVisualDescendants().OfType<TextBlock>()).Name);
         });
+    });
+
+    [Fact]
+    public Task RowsUseTheTreeViewItemChromeInBothThemes() => WithTree((window, tree) =>
+    {
+        var vms = Enumerable.Range(0, 4).Select(i => Node($"VM {i}")).ToArray();
+        tree.Roots = [Node("pool", Node("host", vms))];
+        tree.SelectedNode = vms[1];
+        var app = Application.Current!;
+        var previous = app.RequestedThemeVariant;
+        try
+        {
+            var selectedBrushes = new List<object?>();
+            foreach (var variant in new[] { ThemeVariant.Dark, ThemeVariant.Light })
+            {
+                app.RequestedThemeVariant = variant;
+                Layout(window);
+                object? Resource(string key) => tree.TryFindResource(key, variant, out var value) ? value : null;
+                ContentPresenter Chrome(InfraTreeNode node) => Visible(window, tree, node).GetVisualDescendants()
+                    .OfType<ContentPresenter>().First(p => p.Name == "PART_ContentPresenter");
+                void Hover(InfraTreeNode? node)
+                {
+                    var target = node == null ? new Point(window.Width - 1, window.Height - 1)
+                        : Visible(window, tree, node).TranslatePoint(new Point(200, 15), window)!.Value;
+                    window.MouseMove(target, RawInputModifiers.None);
+                    Layout(window);
+                }
+                void Expect(InfraTreeNode node, string state)
+                {
+                    var chrome = Chrome(node);
+                    Assert.Same(Resource("TreeViewItemBackground" + state), chrome.Background);
+                    Assert.Equal(Resource("TreeViewItemBorderThemeThickness"), chrome.BorderThickness);
+                    Assert.Same(Resource("TreeViewItemBorderBrush" + state), chrome.BorderBrush);
+                }
+
+                Hover(null);
+                var normal = Chrome(vms[2]);
+                Assert.Same(Resource("TreeViewItemBackground"), Visible(window, tree, vms[2]).Background);
+                Assert.Same(Resource("TreeViewItemBorderBrush"), normal.BorderBrush);
+                Assert.Equal(Resource("TreeViewItemBorderThemeThickness"), normal.BorderThickness);
+                Expect(vms[1], "Selected");
+                selectedBrushes.Add(Chrome(vms[1]).Background);
+                Hover(vms[3]);
+                Expect(vms[3], "PointerOver");
+                Hover(vms[1]);
+                Expect(vms[1], "SelectedPointerOver");
+                Hover(null);
+            }
+            Assert.NotSame(selectedBrushes[0], selectedBrushes[1]);
+        }
+        finally
+        {
+            app.RequestedThemeVariant = previous;
+        }
     });
 
     [Fact]
@@ -303,8 +359,27 @@ public sealed class InfrastructureTreeRenderingTests(InfrastructureRenderingFixt
         Assert.False(root.Children[0].IsExpanded);
         root.Children[0].IsExpanded = true;
         Assert.True(expander.IsChecked);
+        // Recycled rows keep their peers: each must report, and announce, the node it shows now.
+        var before = tree.GetRealizedContainers().OfType<InfrastructureTreeItem>()
+            .Select(r => (Row: r, Peer: ControlAutomationPeer.CreatePeerForElement(r)!, Node: r.Node)).ToList();
+        var announced = before.ToDictionary(b => b.Peer, _ => new List<object?>());
+        foreach (var (_, rowPeer, _) in before)
+            rowPeer.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == AutomationElementIdentifiers.NameProperty) announced[rowPeer].Add(e.NewValue);
+            };
         tree.SelectedNode = root.Children[^1];
         Layout(window);
+        var rebound = before.Where(b => b.Row.IsVisible && tree.IndexFromContainer(b.Row) >= 0
+            && !ReferenceEquals(b.Row.Node, b.Node)).ToList();
+        Assert.NotEmpty(rebound);
+        Assert.All(rebound, b =>
+        {
+            Assert.Same(b.Peer, ControlAutomationPeer.FromElement(b.Row));
+            Assert.Equal(b.Row.Node!.Title, b.Peer.GetName());
+            Assert.Equal(b.Row.Node.Title, announced[b.Peer].Last());
+            Assert.StartsWith($"Level {tree.Projection!.DepthOf(b.Row.Node) + 1},", b.Peer.GetHelpText());
+        });
         var last = Visible(window, tree, root.Children[^1]);
         var lastPeer = ControlAutomationPeer.CreatePeerForElement(last)!;
         Assert.Equal("host 99", lastPeer.GetName());

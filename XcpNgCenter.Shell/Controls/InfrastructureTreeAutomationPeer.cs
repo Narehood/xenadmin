@@ -12,10 +12,16 @@ public sealed class InfrastructureTreeAutomationPeer(InfrastructureTree owner) :
 }
 
 /// <summary>Tree item role, selection and expand/collapse for the node a recycled row shows now.</summary>
-public sealed class InfrastructureTreeItemAutomationPeer(InfrastructureTreeItem owner)
-    : ListItemAutomationPeer(owner), IExpandCollapseProvider
+public sealed class InfrastructureTreeItemAutomationPeer : ListItemAutomationPeer, IExpandCollapseProvider
 {
-    private ExpandCollapseState _lastState = StateOf(owner.Node);
+    private readonly InfrastructureTreeItem owner;
+    private Reported _reported;
+
+    public InfrastructureTreeItemAutomationPeer(InfrastructureTreeItem owner) : base(owner)
+    {
+        this.owner = owner;
+        _reported = Current();
+    }
 
     private InfraTreeNode? Node => owner.Node;
 
@@ -58,15 +64,28 @@ public sealed class InfrastructureTreeItemAutomationPeer(InfrastructureTreeItem 
         node.IsExpanded = expanded;
     }
 
+    /// <summary>
+    /// Raises changes for the values that come from the node. A recycled row keeps its peer while it is
+    /// rebound to another node, and positions change when rows are inserted or removed around it.
+    /// </summary>
     internal void Refresh()
     {
-        var state = ExpandCollapseState;
-        if (_lastState == state)
-            return;
-        var previous = _lastState;
-        _lastState = state;
-        RaisePropertyChangedEvent(ExpandCollapsePatternIdentifiers.ExpandCollapseStateProperty, previous, state);
+        var previous = _reported;
+        var current = _reported = Current();
+        if (previous.Name != current.Name)
+            RaisePropertyChangedEvent(AutomationElementIdentifiers.NameProperty, previous.Name, current.Name);
+        if (previous.ItemStatus != current.ItemStatus)
+            RaisePropertyChangedEvent(AutomationElementIdentifiers.ItemStatusProperty, previous.ItemStatus, current.ItemStatus);
+        if (previous.HelpText != current.HelpText)
+            RaisePropertyChangedEvent(AutomationElementIdentifiers.HelpTextProperty, previous.HelpText, current.HelpText);
+        if (previous.State != current.State)
+            RaisePropertyChangedEvent(ExpandCollapsePatternIdentifiers.ExpandCollapseStateProperty, previous.State, current.State);
     }
+
+    // Item type has no change identifier in Avalonia 12; it is read again on request.
+    private Reported Current() => new(GetNameCore(), GetItemStatusCore(), GetHelpTextCore(), ExpandCollapseState);
+
+    private readonly record struct Reported(string Name, string ItemStatus, string HelpText, ExpandCollapseState State);
 
     private static ExpandCollapseState StateOf(InfraTreeNode? node) => node is not { Children.Count: > 0 }
         ? ExpandCollapseState.LeafNode

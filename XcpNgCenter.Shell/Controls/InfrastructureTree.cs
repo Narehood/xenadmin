@@ -275,7 +275,8 @@ public sealed class InfrastructureTree : ListBox
         if (row.Node is not { } node || _projection is not { } projection)
             return;
         var depth = Math.Max(0, projection.DepthOf(node));
-        row.Padding = new Thickness(depth * IndentWidth, 1, 0, 1);
+        // The 1 px theme border (see MainWindow's ListBoxItem.infrastructure style) completes the row height.
+        row.Padding = new Thickness(depth * IndentWidth, 0, 0, 0);
         row.HasChildren = node.Children.Count > 0;
         if (positions)
         {
@@ -439,7 +440,11 @@ public sealed class InfrastructureTreeItem : ListBoxItem
         Tree = tree;
         Height = InfrastructureTree.RowHeight;
         MinHeight = 0;
+        Classes.Add(StyleClass);
     }
+
+    /// <summary>Style class for the tree view item chrome; type selectors see these rows as ListBoxItem.</summary>
+    public const string StyleClass = "infrastructure";
 
     protected override Type StyleKeyOverride => typeof(ListBoxItem);
 
