@@ -22,6 +22,7 @@
     <ProjectReference Include="..\XenModel\XenModel.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\XenAdmin\TabPages\SrStoragePageData.cs" Link="SrStoragePageData.cs" />
     <Compile Include="..\XcpNgCenter.Shell.Tests\JsonRpcTransportTests.cs" Link="JsonRpcTransportTests.cs" />
     <Compile Include="..\XcpNgCenter.Shell.Tests\HeartbeatLifecycleTests.cs" Link="HeartbeatLifecycleTests.cs" />
     <Compile Include="..\XcpNgCenter.Shell.Tests\ActionSessionOwnershipTests.cs" Link="ActionSessionOwnershipTests.cs" />

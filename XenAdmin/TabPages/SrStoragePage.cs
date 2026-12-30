@@ -131,7 +131,7 @@ namespace XenAdmin.TabPages
             }
         }
 
-        private void RefreshDataGridView(VDIsData data)
+        private void RefreshDataGridView(SrStoragePageData<VDIRow> data)
         {
             dataGridViewVDIs.SuspendLayout();
             try
@@ -140,22 +140,25 @@ namespace XenAdmin.TabPages
                 var showCbtColumn = !Helpers.FeatureForbidden(sr.Connection, Host.RestrictChangedBlockTracking);
                 ColumnCBT.Visible = showCbtColumn;
 
+                // Shared by every row of this refresh only
+                var vmNames = new SrStorageVmNames();
+
                 // Update existing rows
-                foreach (var vdiRow in data.VdiRowsToUpdate)
+                foreach (var vdiRow in data.Updates)
                 {
-                    vdiRow.RefreshRowDetails(showCbtColumn);
+                    vdiRow.RefreshRowDetails(showCbtColumn, vmNames);
                 }
 
-                // Remove rows for deleted VDIs
-                foreach (var vdiRow in data.VdiRowsToRemove)
+                // Remove rows for deleted VDIs, from the bottom up
+                foreach (var vdiRow in data.Removals.OrderByDescending(row => row.Index))
                 {
                     dataGridViewVDIs.Rows.RemoveAt(vdiRow.Index);
                 }
 
                 // Add rows for new VDIs
-                foreach (var vdi in data.VdisToAdd)
+                foreach (var vdi in data.Additions)
                 {
-                    dataGridViewVDIs.Rows.Add(new VDIRow(vdi, showCbtColumn));   
+                    dataGridViewVDIs.Rows.Add(new VDIRow(vdi, showCbtColumn, vmNames));   
                 }
             }
             finally
@@ -519,22 +522,22 @@ namespace XenAdmin.TabPages
         {
             public VDI VDI { get; private set; }
 
-            public VDIRow(VDI vdi, bool show_cbt)
+            internal VDIRow(VDI vdi, bool show_cbt, SrStorageVmNames vmNames)
             {
                 VDI = vdi;
                 for (int i = 0; i < 5; i++)
                 {
                     Cells.Add(new DataGridViewTextBoxCell());
-                    Cells[i].Value = GetCellText(i);
+                    Cells[i].Value = GetCellText(i, vmNames);
                 }
                 if (show_cbt)
                 {
                     Cells.Add(new DataGridViewTextBoxCell());
-                    Cells[5].Value = GetCellText(5);
+                    Cells[5].Value = GetCellText(5, vmNames);
                 }
             }
 
-            private string GetCellText(int cellIndex)
+            private string GetCellText(int cellIndex, SrStorageVmNames vmNames)
             {
                 switch (cellIndex)
                 {
@@ -548,7 +551,7 @@ namespace XenAdmin.TabPages
                     case 3:
                         return VDI.SizeText();
                     case 4:
-                        return VDI.VMsOfVDI();
+                        return vmNames.For(VDI);
                     case 5:
                         return VDI.cbt_enabled ? Messages.ENABLED : Messages.DISABLED;
                     default:
@@ -556,31 +559,14 @@ namespace XenAdmin.TabPages
                 }
             }
 
-            public void RefreshRowDetails(bool show_cbt)
+            internal void RefreshRowDetails(bool show_cbt, SrStorageVmNames vmNames)
             {
                 for (int i = 0; i < 5; i++)
                 {
-                    Cells[i].Value = GetCellText(i);
+                    Cells[i].Value = GetCellText(i, vmNames);
                 }
                 if (show_cbt)
-                    Cells[5].Value = GetCellText(5);
-            }
-        }
-
-        public struct VDIsData
-        {
-            public List<VDIRow> VdiRowsToUpdate { get; private set; }
-            public List<VDIRow> VdiRowsToRemove { get; private set; }
-            public List<VDI> VdisToAdd { get; private set; }
-            public bool ShowStorageLink { get; private set; }
-
-            public VDIsData(List<VDIRow> vdiRowsToUpdate, List<VDIRow> vdiRowsToRemove, List<VDI> vdisToAdd,
-                bool showStorageLink) : this()
-            {
-                VdiRowsToUpdate = vdiRowsToUpdate;
-                VdiRowsToRemove = vdiRowsToRemove;
-                VdisToAdd = vdisToAdd;
-                ShowStorageLink = showStorageLink;
+                    Cells[5].Value = GetCellText(5, vmNames);
             }
         }
 
@@ -623,27 +609,6 @@ namespace XenAdmin.TabPages
                 }
             }
 
-            private VDIsData GetCurrentData(SR sr, IEnumerable<VDIRow> currentVDIRows)
-            {
-                List<VDI> vdis =
-                        sr.Connection.ResolveAll(sr.VDIs).Where(
-                            vdi =>
-                            vdi.Show(Properties.Settings.Default.ShowHiddenVMs) &&
-                            !vdi.IsAnIntermediateStorageMotionSnapshot())
-                            .ToList();
-
-                bool showStorageLink = vdis.Find(v => v.sm_config.ContainsKey("SVID")) != null;
-
-                var vdiRowsToRemove =
-                    currentVDIRows.Where(vdiRow => !vdis.Contains(vdiRow.VDI)).OrderByDescending(row => row.Index).ToList();
-
-                var vdiRowsToUpdate = currentVDIRows.Except(vdiRowsToRemove).ToList();
-
-                var vdisToAdd = vdis.Except(vdiRowsToUpdate.ConvertAll(vdiRow => vdiRow.VDI)).ToList();
-
-                return new VDIsData(vdiRowsToUpdate, vdiRowsToRemove, vdisToAdd, showStorageLink);
-            }
-
             private void DoWork(object sender, DoWorkEventArgs e)
             {
                 RefreshGridRequest refreshRequest;
@@ -667,9 +632,11 @@ namespace XenAdmin.TabPages
 
                 Program.Invoke(owner, page.RefreshButtons);
 
-                IEnumerable<VDIRow> currentVDIRows = Enumerable.Empty<VDIRow>();
-                Program.Invoke(owner, () => currentVDIRows = page.GetCurrentVDIRows());
-                VDIsData data = GetCurrentData(refreshRequest.SR, currentVDIRows);
+                // Read the grid's rows on the event thread, once
+                List<VDIRow> currentVDIRows = new List<VDIRow>();
+                Program.Invoke(owner, () => currentVDIRows = page.GetCurrentVDIRows().ToList());
+                var data = new SrStoragePageData<VDIRow>(refreshRequest.SR, currentVDIRows, row => row.VDI,
+                    Properties.Settings.Default.ShowHiddenVMs);
 
                 if (worker.CancellationPending)
                     return;

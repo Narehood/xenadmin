@@ -1,8 +1,51 @@
 # Astra / Astro handoff
 
-Last updated 2026-12-30 (local date). WinForms certificate pin parsing; Hextile decoder fixes; WinForms Memory tab batching for pools.
+Last updated 2026-12-30 (local date). WinForms Storage tab refresh; WinForms certificate pin parsing; WinForms Memory tab batching for pools; Hextile decoder fixes.
 
 ## Start here
+
+### WinForms Storage tab refresh (2026-12-30)
+
+Commit `6fcb86a5d` removes two repeated inventory scans from each refresh of
+the classic Storage tab. Every existing grid row was checked against a list
+of the SR's shown VDIs, and the VM column of every suspend image scanned all
+VMs in the cache again. `SrStoragePageData` now sorts rows into kept, removed
+and added with a hash set that uses the same opaque-reference equality; an
+empty grid skips the set. `SrStorageVmNames` finds the owners of all suspend
+images with one pass over the VMs, made for one refresh when the first
+suspend image needs it. Cell text is still produced on the event thread. That
+thread applies cache changes and has the forced en-US culture, so the index
+sees the same cache as `VDI.VMsOfVDI` and size text keeps its format. The
+worker now gets the grid's rows as a list read once on the event thread.
+Removals go bottom-up by live row index. Other `VDI.GetVMs` and `VMsOfVDI`
+callers are unchanged.
+
+`SrStoragePageTests` (14 cases, run on net10.0 and net481) compare the VM
+column with `VDI.VMsOfVDI` for suspend, crashdump and shared VBD disks. The
+cases include null, empty and duplicate UUIDs, unresolved references, hidden
+and temporary VMs, snapshots and empty names. They also cover row order,
+hidden and intermediate disks, opaque-reference membership, owners on two
+connections, renames, moves, resume, deletion and disconnect/reconnect. With
+30 suspend images and 100 VMs, a refresh resolves 100 suspend references
+instead of 3,000. Removing the sort, null-UUID matching, the hidden-VM rule
+or the single pass makes them fail.
+
+A synthetic probe, not checked in, times the replaced work on real XenModel
+cache records and first checks that rows, order and every cell match the
+`695e94886` code. The pool has 64 hosts, four shared SRs, two disks per VM and
+5% suspended VMs. At 20,000 VMs and 10,400 rows, the median of five
+processes on two CPUs fell from 5,425 ms to 84 ms with every row kept. It
+fell from 2,342 ms to 71 ms when all rows were added; allocation fell from
+72 MB to 8-9 MB. On one CPU with `MemoryMax=512M`, the same cases took 5,492 to
+101 ms and 2,903 to 71 ms. At 5,000 VMs the kept-row case fell from 260 ms to
+17 ms. Without suspended VMs, 20,000 VMs took 2,211 to 71 ms. A dropped
+connection and an empty grid without suspended VMs were unchanged.
+
+Not measured: DataGridView row changes, sorting and painting, which cannot
+run on Linux; the real Windows event thread; and live pools. Locally, the
+WinForms client only had a C# compile with the RDP interop DLLs from CI.
+Resource generation stops on Linux file-name case, and Windows CI does the
+full build.
 
 ### WinForms certificate pins: duplicate lines and per-callback parsing (2026-12-30)
 
