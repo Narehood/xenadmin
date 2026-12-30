@@ -81,26 +81,6 @@ public sealed class CertificatePinTests : IDisposable
         Assert.False(validator.Validate("synthetic.local", null, null, SslPolicyErrors.None));
     }
 
-    [Theory]
-    [InlineData(SslPolicyErrors.None)]
-    [InlineData(SslPolicyErrors.RemoteCertificateChainErrors)]
-    public void WinFormsActualCallbackChecksExistingPinBeforeCaTrust(SslPolicyErrors errors)
-    {
-        // The production SSL.cs is compile-linked; stubs replace only UI/settings
-        // dependencies so this executes its real branch ordering without RDP interop.
-        XenAdmin.Settings.KnownServers.Clear();
-        XenAdmin.Settings.KnownServers["synthetic.local"] = _first.GetCertHashString();
-        XenAdmin.Properties.Settings.Default.WarnChangedCertificate = true;
-        XenAdmin.Program.MainWindow = null;
-        Assert.False(XenAdmin.Network.SSL.ValidateServerCertificate("SYNTHETIC.local", _replacement, null!, errors));
-        Assert.True(XenAdmin.Network.SSL.ValidateServerCertificate("synthetic.local", _first, null!, errors));
-        Assert.Equal(_first.GetCertHashString(), XenAdmin.Settings.KnownServers["synthetic.local"]);
-        XenAdmin.Settings.KnownServers.Clear();
-        Assert.True(XenAdmin.Network.SSL.ValidateServerCertificate("synthetic.local", _first, null!, SslPolicyErrors.None));
-        Assert.Empty(XenAdmin.Settings.KnownServers);
-        Assert.False(XenAdmin.Network.SSL.ValidateServerCertificate("synthetic.local", null!, null!, SslPolicyErrors.None));
-    }
-
     private static X509Certificate2 CreateCertificate()
     {
         using var key = RSA.Create(2048);

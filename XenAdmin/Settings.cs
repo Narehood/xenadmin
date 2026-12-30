@@ -28,6 +28,9 @@
  * SUCH DAMAGE.
  */
 
+// Also compiled into XcpNgCenter.Shell.Tests, which enables nullable annotations.
+#nullable disable
+
 using System;
 using System.Collections.Generic;
 using System.Configuration;
@@ -665,6 +668,10 @@ namespace XenAdmin
             KnownServers = known_servers;
         }
 
+        /// <summary>
+        /// Certificate pins keyed by exact hostname. Malformed lines are skipped and a repeated
+        /// hostname keeps its first pin. Returns a new dictionary that the caller may edit.
+        /// </summary>
         public static Dictionary<string, string> KnownServers
         {
             get
@@ -677,11 +684,8 @@ namespace XenAdmin
 
                 foreach (string knownHost in knownServers)
                 {
-                    string[] hostCert = knownHost.Split(' ');
-                    if (hostCert.Length != 2)
-                        continue;
-
-                    known.Add(hostCert[0], hostCert[1]);
+                    if (TryParseKnownServer(knownHost, out string hostname, out string hashString))
+                        known.TryAdd(hostname, hashString);
                 }
                 return known;
             }
@@ -700,6 +704,88 @@ namespace XenAdmin
             Dictionary<string, string> known_servers = KnownServers;
             known_servers[hostname] = hashString;
             KnownServers = known_servers;
+        }
+
+        /// <summary>
+        /// Finds the first pin whose hostname matches case-insensitively, the entry the certificate
+        /// callback used to reach by scanning <see cref="KnownServers"/>. The key is the hostname as
+        /// stored. Only the parsing is cached; the caller still checks the certificate every time.
+        /// </summary>
+        internal static bool TryGetKnownServer(string hostname, out KeyValuePair<string, string> pin)
+        {
+            lock (knownServerPinsLock)
+            {
+                string[] lines = Properties.Settings.Default.KnownServers;
+                if (knownServerPins == null || !knownServerPins.IsParsedFrom(lines))
+                    knownServerPins = new KnownServerPins(lines);
+                return knownServerPins.TryGetValue(hostname, out pin);
+            }
+        }
+
+        private static readonly object knownServerPinsLock = new object();
+        private static KnownServerPins knownServerPins;
+
+        /// <summary>
+        /// Parses a "hostname hash" line. It must contain exactly one space, as the
+        /// string.Split(' ') check required before.
+        /// </summary>
+        private static bool TryParseKnownServer(string line, out string hostname, out string hashString)
+        {
+            int separator = line == null ? -1 : line.IndexOf(' ');
+            if (separator < 0 || line.IndexOf(' ', separator + 1) >= 0)
+            {
+                hostname = hashString = null;
+                return false;
+            }
+
+            hostname = line.Substring(0, separator);
+            hashString = line.Substring(separator + 1);
+            return true;
+        }
+
+        /// <summary>
+        /// Case-insensitive pin lookup for one KnownServers array. The setter and a settings reload
+        /// both install a new array; comparing the elements as well catches an array edited in place.
+        /// Never modified after construction.
+        /// </summary>
+        private sealed class KnownServerPins
+        {
+            private readonly string[] source;
+            private readonly string[] lines;
+
+            private readonly Dictionary<string, KeyValuePair<string, string>> byHost =
+                new Dictionary<string, KeyValuePair<string, string>>(StringComparer.OrdinalIgnoreCase);
+
+            internal KnownServerPins(string[] source)
+            {
+                this.source = source;
+                lines = source == null ? Array.Empty<string>() : (string[])source.Clone();
+
+                foreach (string line in lines)
+                {
+                    // The first matching line wins, as it did when the callback scanned the pins in order.
+                    if (TryParseKnownServer(line, out string hostname, out string hashString))
+                        byHost.TryAdd(hostname, new KeyValuePair<string, string>(hostname, hashString));
+                }
+            }
+
+            internal bool IsParsedFrom(string[] current)
+            {
+                if (!ReferenceEquals(current, source))
+                    return false;
+
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    if (!ReferenceEquals(current[i], lines[i]))
+                        return false;
+                }
+                return true;
+            }
+
+            internal bool TryGetValue(string hostname, out KeyValuePair<string, string> pin)
+            {
+                return byHost.TryGetValue(hostname, out pin);
+            }
         }
 
         public static void UpdateDisabledPluginsList(List<string> list)
