@@ -5,6 +5,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Themes.Fluent;
@@ -80,6 +81,15 @@ public sealed class InfrastructureTreeRenderingTests(InfrastructureRenderingFixt
         Assert.True(Assert.Single(vmRow.GetVisualDescendants().OfType<ToggleButton>()).IsVisible);
         Assert.Contains("Renamed", vmRow.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
         Assert.Equal(4, tree.ItemCount);
+        // Rows keep the content their template built, so a new template must not reuse them.
+        tree.ItemTemplate = new FuncDataTemplate<InfraTreeNode>((_, _) => new TextBlock { Name = "Replacement" });
+        Layout(window);
+        Assert.Equal(4, tree.GetRealizedContainers().Count());
+        Assert.All(tree.GetRealizedContainers(), row =>
+        {
+            Assert.Empty(row.GetVisualDescendants().OfType<ToggleButton>());
+            Assert.Equal("Replacement", Assert.Single(row.GetVisualDescendants().OfType<TextBlock>()).Name);
+        });
     });
 
     [Fact]

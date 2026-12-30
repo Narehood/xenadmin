@@ -84,6 +84,11 @@ public sealed class InfrastructureTree : ListBox
         {
             SyncSelection(scroll: true);
         }
+        else if (change.Property == ItemTemplateProperty)
+        {
+            // Rows keep the content their template built, also in the recycle pool: use new rows.
+            ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
+        }
         else if (change.Property == SelectedItemProperty && !_syncing && !_changing)
         {
             if (SelectedItem is InfraTreeNode node)

@@ -1,8 +1,71 @@
 # Astra / Astro handoff
 
-Last updated 2026-12-30 (local date). Folder membership index; WinForms Memory tab batching for pools; Hextile decoder fixes; WinForms certificate pin parsing; WinForms Storage tab refresh.
+Last updated 2026-12-30 (local date). Virtualized Avalonia infrastructure tree; WinForms Memory tab batching for pools; Hextile decoder fixes; WinForms certificate pin parsing; WinForms Storage tab refresh; Folder membership index.
 
 ## Start here
+
+### Virtualized infrastructure tree (2026-12-30)
+
+Commit `ca975a65b` replaces the Avalonia infrastructure `TreeView`, which
+realized a container for every row, with `InfrastructureTree`. It shows the
+visible rows of the same `InfraTreeNode` model in a virtualizing list, so only
+the rows in the viewport have containers. `InfrastructureTreeProjection`
+follows `IsExpanded` and child collection changes (add, remove, move,
+replace, reset, moves between parents) with one range change each. Row
+content is built once per container and rebound when it is recycled; a new
+item template gets new rows.
+
+The model selection (`SelectedInfraNode`) stays pinned while its row is
+hidden by a collapsed ancestor or during a move. The tree never writes a
+hidden node or null back, and it selects the row and scrolls it into view
+when it returns, including migrations to a collapsed host. Refreshes restore
+the scroll position by anchor node instead of by raw offset; a selection
+scrolled into view meanwhile wins. Right-click selects the row under the
+pointer. Keyboard: Up/Down, Left/Right (collapse or parent, expand or first
+child), Enter, +/-/*, Ctrl for the subtree, and now Home/End/PageUp/PageDown,
+which did nothing in the tree view. Focus stays in the tree when the focused
+row is recycled or hidden. Automation reports a tree, tree items with
+ExpandCollapse, position in set and size of set; the level is in the help
+text because AT-SPI only reads levels from headings. Rows keep the Fluent
+tree view's 33 px height, 16 px indent, chevron, icon and two text lines.
+
+`InfrastructureTreeProjectionTests` cover nested moves, replacements, resets,
+hidden mutations and updater migrations (no node shown twice).
+`InfrastructureTreeRenderingTests` cover 5,000 VMs with bounded realization,
+row layout parity, the selection pin, migration and anchor scrolling,
+keyboard and focus across recycled rows, automation, and right-click. The
+UiProbe `--modernization` run asserts bounded realized rows. It passes with
+390 checks under Avalonia headless on Linux, but its own entry point still
+requires Windows.
+
+Measured before (`695e94886`) and after on the same synthetic workloads,
+fully expanded, one pinned CPU, `DOTNET_TieredCompilation=0`, 5 samples
+after 2 warmups (medians):
+
+| Workload | Before | After |
+|---|---:|---:|
+| Attach 4 hosts/100 VMs | 247 ms, 16.6 MiB | 77 ms, 3.1 MiB |
+| Attach 16/1,000 | 2,018 ms, 142 MiB | 101 ms, 3.9 MiB |
+| Attach 64/5,000 | 10,578 ms, 698 MiB | 101 ms, 7.6 MiB |
+| Disconnect 64/5,000 | 2,392 ms | 71 ms |
+| Dropped connection 64/5,000: clearing, reattach | 2,473 ms, 11,414 ms | 61 ms, 103 ms |
+| Window show, 8/500/5,000 saved accounts | 358 ms / 2.66 s / 15.7 s | 305 / 361 / 361 ms |
+| Window show allocations, 5,000 accounts | 2,554 MiB | 3.9 MiB |
+| Attach 64/5,000 under MemoryMax=512M, no swap | killed (out of memory) | 109 ms, 228 MB peak RSS |
+
+Per-event refreshes at 64/5,000 are 0.40-0.97x. At 4/100, the medians of
+five alternating runs are 0.97-1.08x. Down/Up, 30x Down, toggling a host or
+the pool and selecting a nearby VM are 0.87-1.02x.
+
+Remaining limitations: rows are realized while scrolling. A jump to the end
+of 5,000 VMs costs 36 ms instead of 30 ms (1.21x), and one page costs 33 ms
+instead of 30 ms. Selecting a distant VM at 4/100 costs 72 ms instead of
+56 ms (1.29x); at 64/5,000 it is 1.03x. Most of that cost is Avalonia's
+`VirtualizingStackPanel` detaching and reattaching recycled rows. Thirty Down
+presses allocate 111 MiB instead of 51 MiB. Home/End and PageUp/PageDown now
+change the selection, so they cost as much as any selection (157 ms and
+67 ms at 64/5,000). Not measured: a live pool, a physical Windows desktop,
+and a screen reader.
 
 ### Folder membership index (2026-12-30)
 
