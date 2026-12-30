@@ -37,6 +37,49 @@
     <Style Selector="TreeViewItem:pointerover /template/ Border#SelectionBorder">
       <Setter Property="Background" Value="{DynamicResource Brush.BgElevated}" />
     </Style>
+    <!-- Infrastructure rows (InfrastructureTree) keep the Fluent tree view item chrome: its state brushes and a
+         transparent theme border, which insets the background as the tree view's PART_LayoutRoot does. -->
+    <Style Selector="ListBoxItem.infrastructure">
+      <Setter Property="Background" Value="{DynamicResource TreeViewItemBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource TreeViewItemBorderBrush}" />
+      <Setter Property="BorderThickness" Value="{DynamicResource TreeViewItemBorderThemeThickness}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="ListBoxItem.infrastructure:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource TreeViewItemBackgroundPointerOver}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource TreeViewItemBorderBrushPointerOver}" />
+      <Setter Property="Foreground" Value="{DynamicResource TreeViewItemForegroundPointerOver}" />
+    </Style>
+    <Style Selector="ListBoxItem.infrastructure:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource TreeViewItemBackgroundPressed}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource TreeViewItemBorderBrushPressed}" />
+      <Setter Property="Foreground" Value="{DynamicResource TreeViewItemForegroundPressed}" />
+    </Style>
+    <Style Selector="ListBoxItem.infrastructure:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource TreeViewItemBackgroundDisabled}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource TreeViewItemBorderBrushDisabled}" />
+      <Setter Property="Foreground" Value="{DynamicResource TreeViewItemForegroundDisabled}" />
+    </Style>
+    <Style Selector="ListBoxItem.infrastructure:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource TreeViewItemBackgroundSelected}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource TreeViewItemBorderBrushSelected}" />
+      <Setter Property="Foreground" Value="{DynamicResource TreeViewItemForegroundSelected}" />
+    </Style>
+    <Style Selector="ListBoxItem.infrastructure:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource TreeViewItemBackgroundSelectedPointerOver}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource TreeViewItemBorderBrushSelectedPointerOver}" />
+      <Setter Property="Foreground" Value="{DynamicResource TreeViewItemForegroundSelectedPointerOver}" />
+    </Style>
+    <Style Selector="ListBoxItem.infrastructure:selected:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource TreeViewItemBackgroundSelectedPressed}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource TreeViewItemBorderBrushSelectedPressed}" />
+      <Setter Property="Foreground" Value="{DynamicResource TreeViewItemForegroundSelectedPressed}" />
+    </Style>
+    <Style Selector="ListBoxItem.infrastructure:selected:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource TreeViewItemBackgroundSelectedDisabled}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource TreeViewItemBorderBrushSelectedDisabled}" />
+      <Setter Property="Foreground" Value="{DynamicResource TreeViewItemForegroundSelectedDisabled}" />
+    </Style>
   </Window.Styles>
 
   <Grid>
@@ -122,13 +165,19 @@
                        Foreground="{DynamicResource Brush.TextMuted}"
                        Margin="4,0,0,8" />
 
-            <TreeView Grid.Row="1"
-                      x:Name="InfraTree"
-                      IsVisible="{Binding ShowInfrastructure}"
-                      ItemsSource="{Binding InfrastructureRoots}"
-                      SelectedItem="{Binding SelectedInfraNode, Mode=TwoWay}"
-                      PointerPressed="OnInfraTreePointerPressed">
-              <TreeView.ContextMenu>
+            <!-- Virtualized: only rows in the viewport have containers. Same look as the Fluent tree view. -->
+            <controls:InfrastructureTree Grid.Row="1"
+                                         x:Name="InfraTree"
+                                         AutomationProperties.Name="Infrastructure"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         Padding="0"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                         IsVisible="{Binding ShowInfrastructure}"
+                                         Roots="{Binding InfrastructureRoots}"
+                                         SelectedNode="{Binding SelectedInfraNode, Mode=TwoWay}"
+                                         PointerPressed="OnInfraTreePointerPressed">
+              <controls:InfrastructureTree.ContextMenu>
                 <ContextMenu>
                   <MenuItem Header="New VM…"
                             Command="{Binding NewVmCommand}"
@@ -206,33 +255,42 @@
                   <MenuItem Header="Move…" Command="{Binding MoveVmCommand}" IsVisible="{Binding CanMoveVm}" />
                   <MenuItem Header="Delete…" Command="{Binding DeleteVmCommand}" IsVisible="{Binding CanDeleteVm}" />
                 </ContextMenu>
-              </TreeView.ContextMenu>
-              <TreeView.ItemTemplate>
-                <TreeDataTemplate ItemsSource="{Binding Children}"
-                                  DataType="vm:InfraTreeNode">
-                  <StackPanel Orientation="Horizontal" Spacing="5" Margin="0">
-                    <Image Width="14" Height="14"
-                           VerticalAlignment="Center"
-                           Source="{Binding StatusIcon}"
-                           IsVisible="{Binding ShowStatusIcon}"
-                           ToolTip.Tip="{Binding StatusTooltip}" />
-                    <StackPanel Spacing="0">
-                      <TextBlock Text="{Binding Title}"
-                                 FontWeight="SemiBold"
-                                 FontSize="12"
-                                 LineHeight="16"
-                                 Foreground="{DynamicResource Brush.TextPrimary}"
-                                 TextTrimming="CharacterEllipsis" />
-                      <TextBlock Text="{Binding Subtitle}"
-                                 FontSize="10"
-                                 LineHeight="13"
-                                 Foreground="{DynamicResource Brush.TextMuted}"
-                                 TextTrimming="CharacterEllipsis" />
+              </controls:InfrastructureTree.ContextMenu>
+              <controls:InfrastructureTree.ItemTemplate>
+                <!-- The row indent is the container's padding, set by the tree from the node's depth. -->
+                <DataTemplate DataType="vm:InfraTreeNode">
+                  <Grid ColumnDefinitions="36,*">
+                    <ToggleButton Theme="{StaticResource FluentTreeViewExpandCollapseChevron}"
+                                  Focusable="False"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  AutomationProperties.AccessibilityView="Raw"
+                                  IsVisible="{Binding $parent[controls:InfrastructureTreeItem].HasChildren}"
+                                  IsChecked="{Binding IsExpanded, Mode=TwoWay}" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" Margin="2,1">
+                      <Image Width="14" Height="14"
+                             VerticalAlignment="Center"
+                             Source="{Binding StatusIcon}"
+                             IsVisible="{Binding ShowStatusIcon}"
+                             ToolTip.Tip="{Binding StatusTooltip}" />
+                      <StackPanel Spacing="0">
+                        <TextBlock Text="{Binding Title}"
+                                   FontWeight="SemiBold"
+                                   FontSize="12"
+                                   LineHeight="16"
+                                   Foreground="{DynamicResource Brush.TextPrimary}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Subtitle}"
+                                   FontSize="10"
+                                   LineHeight="13"
+                                   Foreground="{DynamicResource Brush.TextMuted}"
+                                   TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
                     </StackPanel>
-                  </StackPanel>
-                </TreeDataTemplate>
-              </TreeView.ItemTemplate>
-            </TreeView>
+                  </Grid>
+                </DataTemplate>
+              </controls:InfrastructureTree.ItemTemplate>
+            </controls:InfrastructureTree>
 
             <TextBlock Grid.Row="1"
                        IsVisible="{Binding ShowWelcome}"
