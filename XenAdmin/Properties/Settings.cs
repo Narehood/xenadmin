@@ -1,4 +1,7 @@
 ﻿
+// Also compiled into XcpNgCenter.Shell.Tests, which enables nullable annotations.
+#nullable disable
+
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;

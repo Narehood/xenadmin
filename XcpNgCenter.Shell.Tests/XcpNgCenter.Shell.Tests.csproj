@@ -22,6 +22,8 @@
     <ProjectReference Include="..\XcpNgCenter.Shell\XcpNgCenter.Shell.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\XenAdmin\Settings.cs" Link="Production\WinFormsSettings.cs" />
+    <Compile Include="..\XenAdmin\Properties\Settings.cs" Link="Production\WinFormsPropertiesSettings.cs" />
     <Compile Include="..\XenAdmin\Network\SSL.cs" Link="Production\WinFormsSSL.cs" />
     <Compile Include="..\tools\WinForms.CompatibilityProbe\ProxyAuthenticationProbe.cs" Link="Production\ProxyAuthenticationProbe.cs" />
   </ItemGroup>

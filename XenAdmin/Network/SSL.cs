@@ -74,11 +74,8 @@ namespace XenAdmin.Network
                 if (string.IsNullOrEmpty(hostname))
                     return false;
 
-                foreach (KeyValuePair<string, string> kvp in Settings.KnownServers)
+                if (Settings.TryGetKnownServer(hostname, out KeyValuePair<string, string> kvp))
                 {
-                    if (!string.Equals(kvp.Key, hostname, System.StringComparison.OrdinalIgnoreCase))
-                        continue;
-
                     if (string.Equals(kvp.Value, certificate.GetCertHashString(), System.StringComparison.OrdinalIgnoreCase))
                     {
                         return true;
