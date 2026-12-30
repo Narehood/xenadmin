@@ -29,6 +29,7 @@
  */
 
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Windows.Forms;
 using XenAPI;
@@ -47,6 +48,11 @@ namespace XenAdmin.Controls.Ballooning
 
         private Host _host;
         private Host_metrics host_metrics;
+
+        // The exact records subscribed to. Resident VMs and their metrics change while the
+        // row is shown, so they cannot be resolved again from the host to detach them.
+        private readonly List<VM> subscribedVMs = new List<VM>();
+        private readonly List<VM_metrics> subscribedMetrics = new List<VM_metrics>();
         [Browsable(false)]
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public Host host
@@ -54,6 +60,7 @@ namespace XenAdmin.Controls.Ballooning
             private get { return _host; }
             set
             {
+                UnregisterHandlers();
                 _host = value;
                 host.PropertyChanged += host_PropertyChanged;
                 host_metrics = _host.Connection.Resolve(host.metrics);
@@ -61,9 +68,13 @@ namespace XenAdmin.Controls.Ballooning
                 foreach (VM vm in _host.Connection.ResolveAll(_host.resident_VMs))
                 {
                     vm.PropertyChanged += vm_PropertyChanged;
+                    subscribedVMs.Add(vm);
                     VM_metrics metrics = vm.Connection.Resolve(vm.metrics);
                     if (metrics != null)
+                    {
                         metrics.PropertyChanged += vm_metrics_PropertyChanged;
+                        subscribedMetrics.Add(metrics);
+                    }
                 }
                 if (Helpers.ElyOrGreater(_host))
                 {
@@ -136,17 +147,16 @@ namespace XenAdmin.Controls.Ballooning
 
         internal void UnregisterHandlers()
         {
-            if (_host == null)
-                return;
-            host.PropertyChanged -= host_PropertyChanged;
+            if (_host != null)
+                _host.PropertyChanged -= host_PropertyChanged;
 
-            foreach (var vm in _host.Connection.Cache.VMs)
-            {
+            foreach (var vm in subscribedVMs)
                 vm.PropertyChanged -= vm_PropertyChanged;
-                var metrics = vm.Connection.Resolve(vm.metrics);
-                if (metrics != null)
-                    metrics.PropertyChanged -= vm_metrics_PropertyChanged;
-            }
+            subscribedVMs.Clear();
+
+            foreach (var metrics in subscribedMetrics)
+                metrics.PropertyChanged -= vm_metrics_PropertyChanged;
+            subscribedMetrics.Clear();
         }
     }
 }
