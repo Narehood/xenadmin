@@ -16,8 +16,7 @@ public partial class MainWindow : Window
     private MainViewModel? _boundVm;
     private HostedConsoleSession? _consoleSession;
     private int _appliedDesktopHeight = -1;
-    private double _savedInfraScrollOffset;
-    private bool _hasSavedInfraScroll;
+    private InfrastructureTree.ScrollAnchor? _savedInfraScrollAnchor;
     private (AlertItemRow Row, int Index, double Offset)? _pendingAlertAnchor;
 
     public MainWindow()
@@ -83,34 +82,17 @@ public partial class MainWindow : Window
 
     private void OnTreeLayoutChanging()
     {
-        var scroll = FindInfraScrollViewer();
-        if (scroll == null)
-            return;
-        _savedInfraScrollOffset = scroll.Offset.Y;
-        _hasSavedInfraScroll = true;
+        _savedInfraScrollAnchor = InfraTree?.CaptureScrollAnchor();
     }
 
     private void OnTreeLayoutChanged()
     {
-        if (!_hasSavedInfraScroll)
+        if (_savedInfraScrollAnchor is not { } anchor)
             return;
 
-        var offset = _savedInfraScrollOffset;
-        _hasSavedInfraScroll = false;
-        Dispatcher.UIThread.Post(() =>
-        {
-            var scroll = FindInfraScrollViewer();
-            if (scroll == null)
-                return;
-            scroll.Offset = scroll.Offset.WithY(offset);
-        }, DispatcherPriority.Loaded);
-    }
-
-    private ScrollViewer? FindInfraScrollViewer()
-    {
-        if (InfraTree == null)
-            return null;
-        return InfraTree.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+        _savedInfraScrollAnchor = null;
+        // Keep the first visible node in place, unless the tree scrolled to a selection meanwhile.
+        Dispatcher.UIThread.Post(() => InfraTree?.RestoreScrollAnchor(anchor), DispatcherPriority.Loaded);
     }
 
     private void OnGlobalAlertIndexChanged(object? sender, ContainerIndexChangedEventArgs e)
@@ -213,10 +195,10 @@ public partial class MainWindow : Window
             return;
 
         var source = e.Source as Control;
-        while (source != null && source is not TreeViewItem)
+        while (source != null && source is not InfrastructureTreeItem)
             source = source.GetVisualParent() as Control;
 
-        if (source is TreeViewItem { DataContext: InfraTreeNode node })
+        if (source is InfrastructureTreeItem { Node: { } node })
             vm.SelectedInfraNode = node;
     }
 }

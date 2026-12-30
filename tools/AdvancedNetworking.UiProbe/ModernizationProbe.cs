@@ -9,6 +9,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using XenAdmin.Network;
 using XenAPI;
+using XcpNgCenter.Shell.Controls;
 using XcpNgCenter.Shell.Services;
 using XcpNgCenter.Shell.ViewModels;
 using XcpNgCenter.Shell.Views;
@@ -36,7 +37,7 @@ sealed partial class ProbeApp
                     Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
                     OS = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
                     ShellSha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(shell.Location))),
-                    Limitations = "Synthetic cache, production TreeView/template/styles and expansion helpers; no MainViewModel, detail refresh, network, saved profile or live session.",
+                    Limitations = "Synthetic cache, production virtualized tree/template/styles and expansion helpers; no MainViewModel, detail refresh, network, saved profile or live session.",
                     Measurements = measurements
                 }, new JsonSerializerOptions { WriteIndented = true }));
                 File.WriteAllLines(Path.Combine(Evidence, "results.log"), checks.Prepend(
@@ -63,17 +64,18 @@ sealed partial class ProbeApp
         var window = new MainWindow { WindowStartupLocation = WindowStartupLocation.Manual,
             Position = new PixelPoint(-10000, -10000), ShowActivated = false, ShowInTaskbar = false };
         lifetime.MainWindow = window;
-        var tree = window.FindControl<TreeView>("InfraTree")!;
+        var tree = window.FindControl<InfrastructureTree>("InfraTree")!;
         tree.IsVisible = true;
         var root = InfrastructureTreeBuilder.Build(server, connection);
         // Exercise both expanded and collapsed containers, retaining the selected guest.
         foreach (var host in root.Children.Where(n => n.Kind == InfraNodeKind.Host).Skip(1)) host.IsExpanded = fullyExpanded;
         var roots = new ObservableCollection<InfraTreeNode> { root };
-        tree.ItemsSource = roots;
+        tree.Roots = roots;
         tree.SelectedItem = FlattenTree(root).First(n => n.Kind == InfraNodeKind.Vm);
         window.Show();
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
         window.UpdateLayout();
+        Require(tree.GetRealizedContainers().Count() is > 0 and < 100, $"{hosts}/{vms}: realized tree rows are bounded");
         Require(tree.IsEffectivelyVisible && tree.Bounds.Height > 0, $"{hosts}/{vms}: production tree is laid out");
         var capture = typeof(MainViewModel).GetMethod("CaptureExpandState", BindingFlags.NonPublic | BindingFlags.Static)!;
         var apply = typeof(MainViewModel).GetMethod("ApplyExpandState", BindingFlags.NonPublic | BindingFlags.Static)!;
