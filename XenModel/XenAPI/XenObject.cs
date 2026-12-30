@@ -53,7 +53,25 @@ namespace XenAPI
         /// object that we want to save changes to.</param>
         public abstract string SaveChanges(Session session, string serverOpaqueRef, S serverObject);
 
-        public string opaque_ref { get; set; }
+        private string _opaque_ref;
+
+        public string opaque_ref
+        {
+            get { return _opaque_ref; }
+            set
+            {
+                string previous = _opaque_ref;
+                _opaque_ref = value;
+                if (previous != null && previous != value)
+                    OnOpaqueRefChanged();
+            }
+        }
+
+        /// <summary>
+        /// XCP-ng Center: called after an assigned opaque_ref changes. Keep this hook when
+        /// refreshing the SDK; the implementation invalidates folder membership indexes.
+        /// </summary>
+        partial void OnOpaqueRefChanged();
 
         public event PropertyChangedEventHandler PropertyChanged;
 

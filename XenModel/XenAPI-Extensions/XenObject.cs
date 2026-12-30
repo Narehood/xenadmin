@@ -31,6 +31,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Threading;
 using Newtonsoft.Json;
 using XenAdmin.Core;
 using XenAdmin.Network;
@@ -89,6 +90,11 @@ namespace XenAPI
         protected static T Get<T>(Dictionary<string, T> d, string k) where T : class
         {
             return d != null && d.ContainsKey(k) ? d[k] : null;
+        }
+
+        partial void OnOpaqueRefChanged()
+        {
+            XenObjectReferences.Changed();
         }
 
         private String path = String.Empty;
@@ -319,6 +325,28 @@ namespace XenAPI
                 return string.Format(Messages.IN_POOL, Connection.Name);
 
             return string.Format(Messages.ON_SERVER, Connection.Name);
+        }
+    }
+
+    /// <summary>
+    /// Counts changes to assigned opaque_ref values. Cached objects receive their reference once,
+    /// before they are published, so in normal operation this value stays constant. Folder uses
+    /// it to know that its membership index still matches every member's current reference.
+    /// </summary>
+    internal static class XenObjectReferences
+    {
+        private static long version;
+
+        internal static long Version
+        {
+            get { return Volatile.Read(ref version); }
+        }
+
+        internal static void Changed()
+        {
+            // The new value is written before this full fence, so a reader that sees the
+            // new version also sees the new reference.
+            Interlocked.Increment(ref version);
         }
     }
 }

@@ -43,7 +43,24 @@ namespace XenAdmin.Model
 
         private readonly String _name_label;
         private readonly Folder parent;
-        private List<IXenObject> xenObjects;
+        private readonly List<IXenObject> xenObjects;
+
+        // List<T>.Contains made adding n objects to one folder O(n^2). When every member
+        // is an exact API type that uses XenObject's opaque_ref equality, or a child
+        // folder, the index below answers Contains exactly: member references are
+        // hashed and child folders are still compared with Folder.Equals. The index is
+        // discarded whenever any assigned opaque_ref changes; other members use the list.
+        private const int IndexThreshold = 32;
+        // After a reference change, use the list for this many adds without further
+        // changes before rebuilding, so frequent changes cost list scans, not rebuilds.
+        private const int RebuildDelay = 8;
+        private HashSet<string> memberRefs;
+        private List<Folder> memberFolders;
+        private long indexVersion;
+        private bool indexBlocked;
+        private long blockedVersion;
+        private long pendingVersion = -1;
+        private int pendingAdds;
 
         public Folder(Folder parent, String name)
         {
@@ -105,14 +122,178 @@ namespace XenAdmin.Model
         public void AddObject(IXenObject ixmo)
         {
             lock (xenObjects)
-                if (!xenObjects.Contains(ixmo))
-                    xenObjects.Add(ixmo);
+            {
+                if (IsIndexedValue(ixmo) && EnsureIndex())
+                {
+                    if (memberRefs.Contains(ixmo.opaque_ref) || MatchesMemberFolder(ixmo))
+                        return;
+                }
+                else if (xenObjects.Contains(ixmo))
+                {
+                    return;
+                }
+
+                xenObjects.Add(ixmo);
+                if (memberRefs != null)
+                    IndexMember(ixmo);
+            }
         }
 
         public bool RemoveObject(IXenObject ixmo)
         {
             lock (xenObjects)
-                return xenObjects.Remove(ixmo);
+            {
+                // The same first-match search and removal as List<T>.Remove.
+                int index = xenObjects.IndexOf(ixmo);
+                if (index < 0)
+                    return false;
+
+                IXenObject removed = xenObjects[index];
+                xenObjects.RemoveAt(index);
+                UnindexMember(removed);
+                return true;
+            }
+        }
+
+        private bool EnsureIndex()
+        {
+            long version = XenObjectReferences.Version;
+            if (memberRefs != null && indexVersion == version)
+                return true;
+
+            memberRefs = null;
+            memberFolders = null;
+            if (xenObjects.Count < IndexThreshold || (indexBlocked && blockedVersion == version))
+                return false;
+
+            if (pendingVersion != version)
+            {
+                pendingVersion = version;
+                pendingAdds = 0;
+            }
+            if (pendingAdds++ < RebuildDelay)
+                return false;
+
+            var refs = new HashSet<string>(xenObjects.Count, StringComparer.Ordinal);
+            var folders = new List<Folder>();
+            foreach (IXenObject member in xenObjects)
+            {
+                if (IsReferenceMember(member))
+                {
+                    if (!refs.Add(member.opaque_ref))
+                        return BlockIndex(version);
+                }
+                else if (member != null && member.GetType() == typeof(Folder))
+                {
+                    folders.Add((Folder)member);
+                }
+                else
+                {
+                    return BlockIndex(version);
+                }
+            }
+
+            memberRefs = refs;
+            memberFolders = folders;
+            indexVersion = version;
+            indexBlocked = false;
+            return true;
+        }
+
+        private bool BlockIndex(long version)
+        {
+            // Keep using the list until a member leaves or a reference changes.
+            memberRefs = null;
+            memberFolders = null;
+            indexBlocked = true;
+            blockedVersion = version;
+            return false;
+        }
+
+        private void IndexMember(IXenObject member)
+        {
+            if (indexVersion != XenObjectReferences.Version)
+            {
+                memberRefs = null;
+                memberFolders = null;
+            }
+            else if (IsReferenceMember(member))
+            {
+                if (!memberRefs.Add(member.opaque_ref))
+                    BlockIndex(indexVersion);
+            }
+            else if (member != null && member.GetType() == typeof(Folder))
+            {
+                memberFolders.Add((Folder)member);
+            }
+            else
+            {
+                BlockIndex(indexVersion);
+            }
+        }
+
+        private void UnindexMember(IXenObject member)
+        {
+            // The removed member may be the one that prevented indexing.
+            indexBlocked = false;
+            if (memberRefs == null)
+                return;
+
+            if (indexVersion != XenObjectReferences.Version)
+            {
+                memberRefs = null;
+                memberFolders = null;
+            }
+            else if (IsReferenceMember(member))
+            {
+                memberRefs.Remove(member.opaque_ref);
+            }
+            else
+            {
+                int index = memberFolders.FindIndex(folder => ReferenceEquals(folder, member));
+                if (index >= 0)
+                {
+                    memberFolders.RemoveAt(index);
+                }
+                else
+                {
+                    memberRefs = null;
+                    memberFolders = null;
+                }
+            }
+        }
+
+        private bool MatchesMemberFolder(IXenObject ixmo)
+        {
+            // Folder.Equals only accepts folders.
+            if (!(ixmo is Folder))
+                return false;
+
+            foreach (Folder folder in memberFolders)
+            {
+                if (folder.Equals(ixmo))
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool IsIndexedValue(IXenObject ixmo)
+        {
+            // Exact types: subclasses could override Equals or reimplement opaque_ref.
+            return ixmo != null && (IsReferenceType(ixmo.GetType()) || ixmo.GetType() == typeof(Folder));
+        }
+
+        private static bool IsReferenceMember(IXenObject member)
+        {
+            return member != null && member.opaque_ref != null && IsReferenceType(member.GetType());
+        }
+
+        private static bool IsReferenceType(Type type)
+        {
+            // The types Folders files into folders. They all keep XenObject.Equals, which
+            // compares opaque_ref only, regardless of type or connection.
+            return type == typeof(VM) || type == typeof(Host) || type == typeof(Pool) ||
+                   type == typeof(SR) || type == typeof(VDI) || type == typeof(XenAPI.Network);
         }
 
         public override string ToString()
