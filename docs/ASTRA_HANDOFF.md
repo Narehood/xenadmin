@@ -1,8 +1,61 @@
 # Astra / Astro handoff
 
-Last updated 2026-12-30 (local date). WinForms Memory tab batching for pools; Hextile decoder fixes.
+Last updated 2026-12-30 (local date). WinForms certificate pin parsing; Hextile decoder fixes; WinForms Memory tab batching for pools.
 
 ## Start here
+
+### WinForms certificate pins: duplicate lines and per-callback parsing (2026-12-30)
+
+Commit `e5cb8e25e` stops `Settings.KnownServers` from throwing when
+Settings.xml repeats a pin line. Before, an exact duplicate or a null
+`<string>` entry made the getter throw inside `SSL.ValidateServerCertificate`,
+so every TLS connection failed, including OS-trusted update checks. The
+getter now skips malformed and null lines and keeps the first pin for a
+repeated hostname. The next write stores one line per hostname.
+
+`SSL.cs` now calls `Settings.TryGetKnownServer`. It keeps a case-insensitive,
+first-occurrence index of the current `KnownServers` array. The index is
+rebuilt when the array reference changes (setter, `Settings.Load`, a new
+`Settings.Default`) or when any element was edited in place. Only parsing is
+cached. Each callback still compares the certificate and checks the pin
+before OS trust. The prompts, the silent-replace policy and the validation
+lock are unchanged.
+
+`WinFormsCertificatePinTests` compiles the real `Settings.cs`,
+`Properties/Settings.cs` and `SSL.cs`. It covers exact and case-variant
+duplicates, malformed and null lines, and both prompts. Rejections are not
+remembered. It also covers silent replace and add, in-place edits, settings
+replacement, XML reload and concurrent callbacks. Three of its 13 tests fail
+against `695e94886`. Each of these mutations fails at least one test:
+skipping invalidation, skipping the element snapshot, or letting a later
+line win.
+
+These numbers come from Linux .NET 10 on a shared host (CPU pressure
+27–64%). With full JIT, a matched callback at 1,024 pins took 327 µs and
+315 KB before and 2.4 µs and 208 B after. At 5,000 pins it took 3.19 ms
+and 1.49 MB before and 9.3 µs after.
+
+A real loopback TLS connection through `HTTP.ConnectStream` used less CPU
+after the change:
+
+- 1,024 pins: 2.98 ms before and 2.63 ms after (5.85 and 5.75 ms wall).
+- 5,000 pins: 6.18 ms before and 2.71 ms after (9.46 and 5.42 ms wall).
+- 64 pins: no measurable difference.
+
+A 64-host concurrent poll at 5,000 pins went from 366 ms CPU and 95.7 MB
+to 177 ms and 0.28 MB. The index keeps about 245 KB at 1,024 pins and
+1.2 MB at 5,000. The first callback after a change still parses the whole
+list. With full JIT it costs 0.7–1.0× the old callback. Before tier-up it
+can cost up to 2×, because that code now runs rarely.
+
+Remaining limitations:
+
+- The in-place check compares every element on each callback (9 µs at
+  5,000 pins).
+- A changed-certificate prompt for a hostname cased differently from its
+  stored pin still appends a second line, and the next callback prompts
+  again. This predates the change; `Uri.Host` normally lowercases both.
+- Not run: a Windows desktop, a live pool, or contention on 8+ cores.
 
 ### WinForms Memory tab batching for pools (2026-12-30)
 
