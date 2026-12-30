@@ -1,8 +1,37 @@
 # Astra / Astro handoff
 
-Last updated 2026-12-29 (local date). Avalonia performance readings and host details.
+Last updated 2026-12-30 (local date). Hextile decoder fixes.
 
 ## Start here
+
+### Hextile decoder fixes (2026-12-30)
+
+Commit `1362a9d2d` fixes two Hextile decoder defects in both
+`XcpNgCenter.Rfb/RfbClient.cs` and `XenAdmin/VNC/VNCStream.cs`. Neither
+client advertises Hextile, so servers do not currently send it. A recovery
+probe that forced Hextile on found both defects. In rectangles over 64
+pixels, one-pixel-wide fills advanced `stride - 4` bytes per row and painted
+a diagonal. Rectangles of 64 pixels or fewer with colored subrectangles read
+each color from the network again after buffering it, losing stream alignment.
+Hextile stays unadvertised.
+
+`RfbHextileDecoderTests` sends ten scripted streams through `RfbClient` with
+whole, one-byte and 1-7 byte reads. They cover raw tiles, carried colors,
+monochrome and colored subrectangles, one-pixel rows and columns, 255
+subrectangles, partial edge tiles, seeded incremental updates and a RAW-only
+control. Each case is compared pixel by pixel with an RFC 6143 reference
+decoder in the test, which is checked against hand-computed pixels, and
+must reach a trailing clipboard marker. Before the fix, 21 of 31 cases failed
+with up to 842 wrong pixels or a misparsed stream. All pass after it. The
+stride fix alone left 15 failures; the color fix alone left 21. The WinForms
+copy needs GDI+ and Win32 timers, so it is not in the suite. A scratch harness
+in `~/.cache/10wh2/pr-hextile/` ran the same scenes through `VNCStream` with
+small shims: 21 of 30 failed before and all 30 passed after.
+
+This change has no performance claim. RAW decoding code is unchanged. Live
+qemu/XCP-ng consoles, a Windows desktop, and 8bpp, 16bpp or big-endian
+Hextile are unverified; the buffered path still assumes 32bpp little-endian.
+Advertising Hextile needs its own review and measurement.
 
 ### Performance readings and host details (2026-12-29)
 
