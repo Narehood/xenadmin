@@ -8,6 +8,7 @@ using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using XcpNgCenter.Shell.ViewModels;
 
 namespace XcpNgCenter.Shell.Controls;
@@ -53,6 +54,7 @@ public sealed class InfrastructureTree : ListBox
         SelectionMode = SelectionMode.Single;
         // Before ListBoxItem and ListBox, whose navigation needs realized containers.
         AddHandler(KeyDownEvent, OnTreeKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(DoubleTappedEvent, OnRowDoubleTapped);
     }
 
     protected override Type StyleKeyOverride => typeof(ListBox);
@@ -153,7 +155,7 @@ public sealed class InfrastructureTree : ListBox
         foreach (var container in GetRealizedContainers())
         {
             if (container is InfrastructureTreeItem row)
-                RefreshRow(row, positions: ControlAutomationPeer.FromElement(row) != null);
+                RefreshRow(row);
         }
         // A collapse or a move can remove the pinned row; ListBox then clears SelectedItem, which is
         // ignored above. When the row is back (expanded again, or the move's insertion), select it.
@@ -221,7 +223,7 @@ public sealed class InfrastructureTree : ListBox
     protected override void PrepareContainerForItemOverride(Control container, object? item, int index)
     {
         base.PrepareContainerForItemOverride(container, item, index);
-        RefreshRow((InfrastructureTreeItem)container, positions: true);
+        RefreshRow((InfrastructureTreeItem)container);
     }
 
     protected override void ClearContainerForItemOverride(Control container)
@@ -270,7 +272,7 @@ public sealed class InfrastructureTree : ListBox
         _restoreFocus = false;
     }
 
-    private void RefreshRow(InfrastructureTreeItem row, bool positions)
+    private void RefreshRow(InfrastructureTreeItem row)
     {
         if (row.Node is not { } node || _projection is not { } projection)
             return;
@@ -278,12 +280,10 @@ public sealed class InfrastructureTree : ListBox
         // The 1 px theme border (see MainWindow's ListBoxItem.infrastructure style) completes the row height.
         row.Padding = new Thickness(depth * IndentWidth, 0, 0, 0);
         row.HasChildren = node.Children.Count > 0;
-        if (positions)
-        {
-            var siblings = projection.SiblingsOf(node);
-            AutomationProperties.SetPositionInSet(row, siblings.IndexOf(node) + 1);
-            AutomationProperties.SetSizeOfSet(row, siblings.Count);
-        }
+        // Also without a peer: one created later, and the platform bridges, read these properties.
+        var siblings = projection.SiblingsOf(node);
+        AutomationProperties.SetPositionInSet(row, siblings.IndexOf(node) + 1);
+        AutomationProperties.SetSizeOfSet(row, siblings.Count);
         (ControlAutomationPeer.FromElement(row) as InfrastructureTreeItemAutomationPeer)?.Refresh();
     }
 
@@ -362,6 +362,20 @@ public sealed class InfrastructureTree : ListBox
         FocusRow(projection.IndexOf(next));
     }
 
+    private static void OnRowDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        // As on the tree view item's header: not from the chevron, which toggles on each click, nor
+        // from the indent. The first click has selected the row; its node may differ after a recycle.
+        if (e.Handled || e.Source is not Visual source
+            || source.FindAncestorOfType<InfrastructureTreeItem>(includeSelf: true) is not { Node: { } node } row
+            || node.Children.Count == 0 || source.FindAncestorOfType<Button>(includeSelf: true) is { } button
+                && row.IsVisualAncestorOf(button)
+            || e.GetPosition(row).X < row.BorderThickness.Left + row.Padding.Left)
+            return;
+        node.IsExpanded = !node.IsExpanded;
+        e.Handled = true;
+    }
+
     private static bool SetExpanded(InfraTreeNode node, bool expanded, bool subtree)
     {
         var changed = false;
@@ -379,7 +393,21 @@ public sealed class InfrastructureTree : ListBox
     }
 
     private int PageRows()
-        => Math.Max(1, (int)((Scroll?.Viewport.Height ?? Bounds.Height) / RowHeight) - 1);
+        => Math.Max(1, (int)((Scroll?.Viewport.Height ?? Bounds.Height) / RowPitch()) - 1);
+
+    /// <summary>
+    /// The arranged row spacing. Layout rounding makes it larger than <see cref="RowHeight"/> at
+    /// fractional scaling (33.6 at 125%), and the panel places row i at i times it.
+    /// </summary>
+    private double RowPitch()
+    {
+        foreach (var container in GetRealizedContainers())
+        {
+            if (container is InfrastructureTreeItem { IsVisible: true, Bounds.Height: > 0 } row)
+                return row.Bounds.Height;
+        }
+        return RowHeight;
+    }
 
     private void FocusRow(int index)
     {
@@ -407,8 +435,9 @@ public sealed class InfrastructureTree : ListBox
         // At the top, stay at the top: rows inserted above should show, as before.
         if (offset < 0.5)
             return new ScrollAnchor(null, 0, 0, _selectionScrollVersion);
-        var index = Math.Clamp((int)(offset / RowHeight), 0, projection.Rows.Count - 1);
-        return new ScrollAnchor(projection.Rows[index], offset - index * RowHeight, offset, _selectionScrollVersion);
+        var pitch = RowPitch();
+        var index = Math.Clamp((int)(offset / pitch), 0, projection.Rows.Count - 1);
+        return new ScrollAnchor(projection.Rows[index], offset - index * pitch, offset, _selectionScrollVersion);
     }
 
     /// <summary>
@@ -421,7 +450,7 @@ public sealed class InfrastructureTree : ListBox
             || Scroll is not ScrollViewer scroll || _projection is not { } projection)
             return;
         var index = projection.IndexOf(value.Node);
-        var target = index >= 0 ? index * RowHeight + value.Inset : value.Offset;
+        var target = index >= 0 ? index * RowPitch() + value.Inset : value.Offset;
         if (Math.Abs(scroll.Offset.Y - target) > 0.5)
             scroll.Offset = scroll.Offset.WithY(target);
     }

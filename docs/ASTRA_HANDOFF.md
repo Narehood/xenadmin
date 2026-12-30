@@ -19,13 +19,17 @@ The model selection (`SelectedInfraNode`) stays pinned while its row is
 hidden by a collapsed ancestor or during a move. The tree never writes a
 hidden node or null back, and it selects the row and scrolls it into view
 when it returns, including migrations to a collapsed host. Refreshes restore
-the scroll position by anchor node instead of by raw offset; a selection
-scrolled into view meanwhile wins. Right-click selects the row under the
-pointer. Keyboard: Up/Down, Left/Right (collapse or parent, expand or first
+the scroll position by anchor node instead of by raw offset, using the
+arranged row spacing (33.6 DIP at 125% scaling, not the nominal 33); a
+selection scrolled into view meanwhile wins. Right-click selects the row under
+the pointer. Double-clicking a row with children toggles it, as on the tree
+view item's header; double clicks on the chevron or the indent do not.
+Keyboard: Up/Down, Left/Right (collapse or parent, expand or first
 child), Enter, +/-/*, Ctrl for the subtree, and now Home/End/PageUp/PageDown,
 which did nothing in the tree view. Focus stays in the tree when the focused
 row is recycled or hidden. Automation reports a tree, tree items with
-ExpandCollapse, position in set and size of set; the level is in the help
+ExpandCollapse, position in set and size of set (kept current on every
+realized row, also one without a peer yet); the level is in the help
 text because AT-SPI only reads levels from headings. A recycled row's peer
 raises name, status, help text and expand state changes for its new node.
 Rows keep the Fluent tree view's 33 px height, 16 px indent, chevron, icon
@@ -38,8 +42,9 @@ nothing in Fluent 12; the old tree drew those `TreeViewItem*` brushes.
 hidden mutations and updater migrations (no node shown twice).
 `InfrastructureTreeRenderingTests` cover 5,000 VMs with bounded realization,
 row layout parity, selected and pointer-over brushes in both themes, the
-selection pin, migration and anchor scrolling, keyboard and focus across
-recycled rows, automation of recycled rows, and right-click. Headless
+selection pin, migration and anchor scrolling (also at 125% and 150%
+scaling), keyboard and focus across recycled rows, automation of recycled
+rows and of rows without peers, double-click expansion, and right-click. Headless
 renders of normal, selected, hover and selected-hover rows in dark and light
 are pixel-identical to the tree view's. The
 UiProbe `--modernization` run asserts bounded realized rows. It passes with

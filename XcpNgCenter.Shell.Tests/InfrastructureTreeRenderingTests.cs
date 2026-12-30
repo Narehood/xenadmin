@@ -9,6 +9,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
@@ -243,6 +244,121 @@ public sealed class InfrastructureTreeRenderingTests(InfrastructureRenderingFixt
         tree.RestoreScrollAnchor(anchor);
         Layout(window);
         Visible(window, tree, root.Children[^1]);
+    });
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    public Task AnchorFollowsTheArrangedRowsAtFractionalScaling(double scaling) => WithTree((window, tree) =>
+    {
+        // Layout rounding arranges 33 DIP rows 33.6 DIP apart at 125% and 33.33 DIP apart at 150%.
+        window.SetRenderScaling(scaling);
+        var root = Node("pool", Enumerable.Range(0, 5000).Select(i => Node($"VM {i}")).ToArray());
+        tree.Roots = [root];
+        Layout(window);
+        (InfraTreeNode Node, double Inset) Top()
+        {
+            var offset = Scroll(tree).Offset.Y;
+            var row = tree.GetRealizedContainers().OfType<InfrastructureTreeItem>()
+                .Single(r => r.IsVisible && r.Bounds.Top <= offset + 0.01 && r.Bounds.Bottom > offset + 0.01);
+            return (row.Node!, offset - row.Bounds.Top);
+        }
+        Scroll(tree).Offset = new Vector(0, 33_607);
+        Layout(window);
+        var before = Top();
+        var anchor = tree.CaptureScrollAnchor();
+        Assert.Same(before.Node, anchor?.Node);
+        Assert.Equal(before.Inset, anchor!.Value.Inset, 0.5);
+        root.Children.Insert(0, Node("inserted"));
+        root.Children.Insert(0, Node("inserted"));
+        Layout(window);
+        tree.RestoreScrollAnchor(anchor);
+        Layout(window);
+        var after = Top();
+        Assert.Same(before.Node, after.Node);
+        Assert.Equal(before.Inset, after.Inset, 0.5);
+    });
+
+    [Fact]
+    public Task DoubleTapTogglesParentRowsButNotFromTheChevronOrOnLeaves() => WithTree((window, tree) =>
+    {
+        var vm = Node("VM 0");
+        var host = Node("host", vm);
+        tree.Roots = [Node("pool", host)];
+        Layout(window);
+        var gestures = 0;
+        window.AddHandler(InputElement.DoubleTappedEvent, (_, _) => gestures++, RoutingStrategies.Bubble, handledEventsToo: true);
+        void DoubleClick(Point at)
+        {
+            var before = gestures;
+            for (var i = 0; i < 2; i++)
+            {
+                window.MouseDown(at, MouseButton.Left);
+                window.MouseUp(at, MouseButton.Left);
+            }
+            if (gestures > before)
+            {
+                Layout(window);
+                return;
+            }
+            // The headless clock can give the second press a click count of 1. Then raise the
+            // gesture Avalonia raises for a second click, from the element under the pointer.
+            var target = (Interactive)window.InputHitTest(at)!;
+            var press = new PointerEventArgs(InputElement.PointerPressedEvent, target,
+                new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, isPrimary: true), window, at, 0,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed),
+                KeyModifiers.None);
+            target.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent, press));
+            Layout(window);
+        }
+        Point Title(InfraTreeNode node) => Visible(window, tree, node).TranslatePoint(new Point(200, 15), window)!.Value;
+        // As on the tree view item's header: select, then toggle the row's current node.
+        DoubleClick(Title(host));
+        Assert.Same(host, tree.SelectedNode);
+        Assert.False(host.IsExpanded);
+        DoubleClick(Title(host));
+        Assert.True(host.IsExpanded);
+        // The chevron toggles once per click; its double tap must not toggle a third time.
+        var toggles = 0;
+        host.PropertyChanged += (_, e) => toggles += e.PropertyName == nameof(InfraTreeNode.IsExpanded) ? 1 : 0;
+        var chevron = Assert.Single(Visible(window, tree, host).GetVisualDescendants().OfType<ToggleButton>());
+        DoubleClick(chevron.TranslatePoint(new Point(chevron.Bounds.Width / 2, chevron.Bounds.Height / 2), window)!.Value);
+        Assert.Equal(2, toggles);
+        Assert.True(host.IsExpanded);
+        // Nor does the indent, which was outside the tree view item's header.
+        DoubleClick(Visible(window, tree, host).TranslatePoint(new Point(InfrastructureTree.IndentWidth / 2, 15), window)!.Value);
+        Assert.Equal(2, toggles);
+        Assert.Same(host, tree.SelectedNode);
+        // A leaf is selected and nothing else happens.
+        DoubleClick(Title(vm));
+        Assert.Same(vm, tree.SelectedNode);
+        Assert.True(host.IsExpanded);
+        Assert.Empty(vm.Children);
+    });
+
+    [Fact]
+    public Task RealizedRowsWithoutPeersKeepTheirSetPositionsCurrent() => WithTree((window, tree) =>
+    {
+        var root = Node("pool", Enumerable.Range(0, 20).Select(i => Node($"VM {i}")).ToArray());
+        tree.Roots = [root];
+        Layout(window);
+        root.Children.Insert(0, Node("inserted"));
+        Layout(window);
+        var rows = tree.GetRealizedContainers().OfType<InfrastructureTreeItem>()
+            .Where(r => r.IsVisible && !ReferenceEquals(r.Node, root)).ToList();
+        Assert.True(rows.Count > 5);
+        Assert.All(rows, row =>
+        {
+            Assert.Null(ControlAutomationPeer.FromElement(row));
+            Assert.Equal(root.Children.IndexOf(row.Node!) + 1, AutomationProperties.GetPositionInSet(row));
+            Assert.Equal(root.Children.Count, AutomationProperties.GetSizeOfSet(row));
+        });
+        // A peer created afterwards agrees with the set metadata the bridges read.
+        var later = rows[3];
+        var peer = ControlAutomationPeer.CreatePeerForElement(later)!;
+        Assert.Contains($", {AutomationProperties.GetPositionInSet(later)} of {AutomationProperties.GetSizeOfSet(later)}.",
+            peer.GetHelpText());
     });
 
     [Fact]
