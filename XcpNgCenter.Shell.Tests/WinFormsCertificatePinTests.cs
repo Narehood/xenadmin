@@ -12,8 +12,13 @@ using DialogResult = System.Windows.Forms.DialogResult;
 
 namespace XcpNgCenter.Shell.Tests;
 
+// These tests replace process-wide settings, registry, dialog and pin-cache state.
+[CollectionDefinition("WinForms certificate pins", DisableParallelization = true)]
+public sealed class WinFormsCertificatePinCollection;
+
 // XenAdmin/Settings.cs, XenAdmin/Properties/Settings.cs and XenAdmin/Network/SSL.cs are compile-linked
 // production code. WinFormsCertificateTestStubs.cs replaces only the Windows UI and registry edges.
+[Collection("WinForms certificate pins")]
 public sealed class WinFormsCertificatePinTests : IDisposable
 {
     private const string Host = "synthetic.local";
@@ -321,6 +326,8 @@ public sealed class WinFormsCertificatePinTests : IDisposable
             Classic.SettingsPath = _previousPath;
         XenAdmin.Program.MainWindow = null;
         Registry.SSLCertificateTypes = SSLCertificateTypes.None;
+        CertificateChangedDialog.Prompts = UnknownCertificateDialog.Prompts = 0;
+        CertificateChangedDialog.Result = UnknownCertificateDialog.Result = DialogResult.Cancel;
         _first.Dispose();
         _replacement.Dispose();
         if (Directory.Exists(_root))
