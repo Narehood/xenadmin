@@ -1038,7 +1038,10 @@ namespace XcpNgCenter.Rfb
             int index = 0;
             for (int i = 0; i < n; ++i)
             {
-                RfbColor foreground = ReadColor();
+                // Each color was read into _data with its subrectangle.
+                byte[] color = ReadColorBytes(_data, index);
+                index += pixelSize;
+                RfbColor foreground = RfbColor.FromRgb(color[2], color[1], color[0]);
                 int sxy = _data[index++] & 0xff;
                 int sx = sxy >> 4;
                 int sy = sxy & 0xf;
@@ -1083,7 +1086,7 @@ namespace XcpNgCenter.Rfb
             }
             else if (width == 1)
             {
-                skip = stride - 4;
+                skip = stride;
 
                 for (int i = 0; i < height; i++)
                 {
