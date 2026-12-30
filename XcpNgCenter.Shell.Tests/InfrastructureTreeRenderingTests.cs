@@ -257,13 +257,7 @@ public sealed class InfrastructureTreeRenderingTests(InfrastructureRenderingFixt
         var root = Node("pool", Enumerable.Range(0, 5000).Select(i => Node($"VM {i}")).ToArray());
         tree.Roots = [root];
         Layout(window);
-        (InfraTreeNode Node, double Inset) Top()
-        {
-            var offset = Scroll(tree).Offset.Y;
-            var row = tree.GetRealizedContainers().OfType<InfrastructureTreeItem>()
-                .Single(r => r.IsVisible && r.Bounds.Top <= offset + 0.01 && r.Bounds.Bottom > offset + 0.01);
-            return (row.Node!, offset - row.Bounds.Top);
-        }
+        (InfraTreeNode Node, double Inset) Top() => TopRow(tree);
         Scroll(tree).Offset = new Vector(0, 33_607);
         Layout(window);
         var before = Top();
@@ -279,6 +273,44 @@ public sealed class InfrastructureTreeRenderingTests(InfrastructureRenderingFixt
         Assert.Same(before.Node, after.Node);
         Assert.Equal(before.Inset, after.Inset, 0.5);
     });
+
+    [Theory]
+    [InlineData(1.0, 61)]
+    [InlineData(1.25, 61)]
+    [InlineData(1.5, 63)]
+    public Task AnchorAtAnExactRowTopKeepsThatRow(double scaling, int row) => WithTree((window, tree) =>
+    {
+        // 61 × 33.6 / 33.6 and 63 × 33.33 / 33.33 come out just under a whole number in floating point.
+        window.SetRenderScaling(scaling);
+        var root = Node("pool", Enumerable.Range(0, 5000).Select(i => Node($"VM {i}")).ToArray());
+        tree.Roots = [root];
+        Layout(window);
+        var pitch = tree.GetRealizedContainers().OfType<InfrastructureTreeItem>().First(r => r.IsVisible).Bounds.Height;
+        // The pool is row 0, so VM i is row i + 1.
+        var target = root.Children[row - 1];
+        Scroll(tree).Offset = new Vector(0, row * pitch);
+        Layout(window);
+        Assert.Same(target, TopRow(tree).Node);
+        var anchor = tree.CaptureScrollAnchor();
+        Assert.Same(target, anchor?.Node);
+        Assert.Equal(0, anchor!.Value.Inset, 0.5);
+        // Removing the row above must not move the anchored row off the top.
+        root.Children.RemoveAt(row - 2);
+        Layout(window);
+        tree.RestoreScrollAnchor(anchor);
+        Layout(window);
+        var after = TopRow(tree);
+        Assert.Same(target, after.Node);
+        Assert.Equal(0, after.Inset, 0.5);
+    });
+
+    private static (InfraTreeNode Node, double Inset) TopRow(InfrastructureTree tree)
+    {
+        var offset = Scroll(tree).Offset.Y;
+        var row = tree.GetRealizedContainers().OfType<InfrastructureTreeItem>()
+            .Single(r => r.IsVisible && r.Bounds.Top <= offset + 0.01 && r.Bounds.Bottom > offset + 0.01);
+        return (row.Node!, offset - row.Bounds.Top);
+    }
 
     [Fact]
     public Task DoubleTapTogglesParentRowsButNotFromTheChevronOrOnLeaves() => WithTree((window, tree) =>
@@ -331,8 +363,13 @@ public sealed class InfrastructureTreeRenderingTests(InfrastructureRenderingFixt
         Assert.Equal(2, toggles);
         Assert.Same(host, tree.SelectedNode);
         // A leaf is selected and nothing else happens.
+        var leafExpanded = vm.IsExpanded;
+        toggles = 0;
+        vm.PropertyChanged += (_, e) => toggles += e.PropertyName == nameof(InfraTreeNode.IsExpanded) ? 1 : 0;
         DoubleClick(Title(vm));
         Assert.Same(vm, tree.SelectedNode);
+        Assert.Equal(leafExpanded, vm.IsExpanded);
+        Assert.Equal(0, toggles);
         Assert.True(host.IsExpanded);
         Assert.Empty(vm.Children);
     });

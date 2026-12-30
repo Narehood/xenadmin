@@ -427,6 +427,8 @@ public sealed class InfrastructureTree : ListBox
     /// <summary>First visible node and the pixel offset inside it, taken before a model refresh.</summary>
     public readonly record struct ScrollAnchor(InfraTreeNode? Node, double Inset, double Offset, long SelectionVersion);
 
+    private const double RowTopTolerance = 0.01;
+
     public ScrollAnchor? CaptureScrollAnchor()
     {
         if (Scroll is not ScrollViewer scroll || _projection is not { Rows.Count: > 0 } projection)
@@ -436,8 +438,10 @@ public sealed class InfrastructureTree : ListBox
         if (offset < 0.5)
             return new ScrollAnchor(null, 0, 0, _selectionScrollVersion);
         var pitch = RowPitch();
-        var index = Math.Clamp((int)(offset / pitch), 0, projection.Rows.Count - 1);
-        return new ScrollAnchor(projection.Rows[index], offset - index * pitch, offset, _selectionScrollVersion);
+        // At fractional scaling an exact row top divides to just under a whole number
+        // (61 × 33.6 / 33.6 = 60.99999999999999), so allow for rounding before taking the row.
+        var index = Math.Clamp((int)((offset + RowTopTolerance) / pitch), 0, projection.Rows.Count - 1);
+        return new ScrollAnchor(projection.Rows[index], Math.Max(0, offset - index * pitch), offset, _selectionScrollVersion);
     }
 
     /// <summary>
