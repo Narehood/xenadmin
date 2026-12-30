@@ -61,6 +61,10 @@ namespace XenAdmin.Model
         private long blockedVersion;
         private long pendingVersion = -1;
         private int pendingAdds;
+        // Test seams: FolderMembershipTests set these by reflection to change a
+        // reference inside a call, after the index is built or after it is probed.
+        private Action indexBuiltHook;
+        private Action indexedProbeHook;
 
         public Folder(Folder parent, String name)
         {
@@ -125,13 +129,25 @@ namespace XenAdmin.Model
             {
                 if (IsIndexedValue(ixmo) && EnsureIndex())
                 {
-                    if (memberRefs.Contains(ixmo.opaque_ref) || MatchesMemberFolder(ixmo))
+                    bool contained = memberRefs.Contains(ixmo.opaque_ref) || MatchesMemberFolder(ixmo);
+                    indexedProbeHook?.Invoke();
+
+                    // References change without this lock. Trust the answer only if none
+                    // changed since the index was built; otherwise ask the list.
+                    if (indexVersion == XenObjectReferences.Version)
+                    {
+                        if (contained)
+                            return;
+
+                        xenObjects.Add(ixmo);
+                        IndexMember(ixmo);
                         return;
+                    }
+                    DropIndex();
                 }
-                else if (xenObjects.Contains(ixmo))
-                {
+
+                if (xenObjects.Contains(ixmo))
                     return;
-                }
 
                 xenObjects.Add(ixmo);
                 if (memberRefs != null)
@@ -161,8 +177,7 @@ namespace XenAdmin.Model
             if (memberRefs != null && indexVersion == version)
                 return true;
 
-            memberRefs = null;
-            memberFolders = null;
+            DropIndex();
             if (xenObjects.Count < IndexThreshold || (indexBlocked && blockedVersion == version))
                 return false;
 
@@ -193,6 +208,11 @@ namespace XenAdmin.Model
                 }
             }
 
+            indexBuiltHook?.Invoke();
+            // A reference changed while members were read: refs may hold its old value.
+            if (XenObjectReferences.Version != version)
+                return false;
+
             memberRefs = refs;
             memberFolders = folders;
             indexVersion = version;
@@ -202,20 +222,26 @@ namespace XenAdmin.Model
 
         private bool BlockIndex(long version)
         {
-            // Keep using the list until a member leaves or a reference changes.
-            memberRefs = null;
-            memberFolders = null;
+            // Keep using the list until a member leaves or a counted reference changes.
+            // Assigning a null-reference member its first reference is not counted, so
+            // such a folder stays on the list (still exact) until a removal.
+            DropIndex();
             indexBlocked = true;
             blockedVersion = version;
             return false;
+        }
+
+        private void DropIndex()
+        {
+            memberRefs = null;
+            memberFolders = null;
         }
 
         private void IndexMember(IXenObject member)
         {
             if (indexVersion != XenObjectReferences.Version)
             {
-                memberRefs = null;
-                memberFolders = null;
+                DropIndex();
             }
             else if (IsReferenceMember(member))
             {
@@ -241,8 +267,7 @@ namespace XenAdmin.Model
 
             if (indexVersion != XenObjectReferences.Version)
             {
-                memberRefs = null;
-                memberFolders = null;
+                DropIndex();
             }
             else if (IsReferenceMember(member))
             {
@@ -257,8 +282,7 @@ namespace XenAdmin.Model
                 }
                 else
                 {
-                    memberRefs = null;
-                    memberFolders = null;
+                    DropIndex();
                 }
             }
         }
@@ -280,20 +304,13 @@ namespace XenAdmin.Model
         private static bool IsIndexedValue(IXenObject ixmo)
         {
             // Exact types: subclasses could override Equals or reimplement opaque_ref.
-            return ixmo != null && (IsReferenceType(ixmo.GetType()) || ixmo.GetType() == typeof(Folder));
+            return ixmo != null && (XenObjectReferences.IsIndexedType(ixmo.GetType()) || ixmo.GetType() == typeof(Folder));
         }
 
         private static bool IsReferenceMember(IXenObject member)
         {
-            return member != null && member.opaque_ref != null && IsReferenceType(member.GetType());
-        }
-
-        private static bool IsReferenceType(Type type)
-        {
-            // The types Folders files into folders. They all keep XenObject.Equals, which
-            // compares opaque_ref only, regardless of type or connection.
-            return type == typeof(VM) || type == typeof(Host) || type == typeof(Pool) ||
-                   type == typeof(SR) || type == typeof(VDI) || type == typeof(XenAPI.Network);
+            // Only these members are hashed, so only their reference changes are counted.
+            return member != null && member.opaque_ref != null && XenObjectReferences.IsIndexedType(member.GetType());
         }
 
         public override string ToString()

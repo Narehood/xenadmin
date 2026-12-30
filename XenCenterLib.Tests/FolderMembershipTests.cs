@@ -93,6 +93,68 @@ namespace XenCenterLib.Tests
         }
 
         [Fact]
+        public void ReferenceChangedAfterTheIndexedProbeFallsBackToTheList()
+        {
+            using var first = new XenConnection();
+            using var second = new XenConnection();
+            var vms = CacheVms(first, 102);
+            var membership = Fill(vms.Take(100));
+
+            // Inside AddObject, after the index answered "absent", another thread renames a
+            // member to the added object's reference. The list now finds it equal.
+            SetHook(membership.Folder, "indexedProbeHook", () => Task.Run(() => vms[0].opaque_ref = vms[100].opaque_ref).Wait());
+            membership.Add(vms[100]);
+            SetHook(membership.Folder, "indexedProbeHook", null);
+            Assert.Equal(100, membership.Folder.XenObjectsCount);
+
+            // After the index answered "present", the matching member is renamed away.
+            for (int i = 0; i < 20; i++)
+                membership.Add(vms[i + 1]); // let the index rebuild after the rename
+            var otherVm1 = CacheVms(second, 2)[1];
+            SetHook(membership.Folder, "indexedProbeHook", () => Task.Run(() => vms[1].opaque_ref = "renamed").Wait());
+            membership.Add(otherVm1);
+            Assert.Same(otherVm1, membership.Folder.XenObjects.Last());
+
+            SetHook(membership.Folder, "indexedProbeHook", null);
+            membership.Add(vms[101]);
+            membership.Add(new VM { opaque_ref = "renamed" });
+            Assert.Equal(102, membership.Folder.XenObjectsCount);
+        }
+
+        [Fact]
+        public void ReferenceChangedWhileTheIndexIsBuiltIsNotTrusted()
+        {
+            using var connection = new XenConnection();
+            var vms = CacheVms(connection, 100);
+            var membership = new Membership();
+            IXenObject adding = null;
+            bool renamed = false;
+            // On the first build, rename an existing member to the reference being added.
+            SetHook(membership.Folder, "indexBuiltHook", () =>
+            {
+                if (renamed)
+                    return;
+                renamed = true;
+                Task.Run(() => vms[0].opaque_ref = adding.opaque_ref).Wait();
+            });
+
+            foreach (var vm in vms)
+            {
+                adding = vm;
+                membership.Add(vm);
+            }
+            Assert.True(renamed);
+            Assert.Equal(99, membership.Folder.XenObjectsCount);
+        }
+
+        private static void SetHook(Folder folder, string name, Action hook)
+        {
+            var field = typeof(Folder).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(field);
+            field.SetValue(folder, hook);
+        }
+
+        [Fact]
         public void RemovalUsesTheFirstMatchAndReaddAppends()
         {
             using var connection = new XenConnection();

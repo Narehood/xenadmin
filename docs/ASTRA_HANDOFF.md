@@ -19,12 +19,16 @@ list scan. Removal still uses `List.Remove`'s first-match search.
 
 `opaque_ref` has a public setter without notification. The SDK file
 `XenModel/XenAPI/XenObject.cs` now backs it with a field and calls the partial
-`OnOpaqueRefChanged` when an assigned reference changes. The extension bumps
-`XenObjectReferences.Version`. Every folder then uses the list for eight adds
-without further changes before rebuilding. Cached objects receive their
-reference once, before publication, so the version normally stays constant.
-Keep the hook when refreshing the SDK. Dropping its declaration breaks the
-build, and `FolderMembershipTests` fail if the call is lost.
+`OnOpaqueRefChanged` when an assigned reference changes. For the six indexed
+types only, the extension bumps `XenObjectReferences.Version`. Other types,
+such as `Session.logout` clearing its reference, cannot reach an index. Every
+folder then uses the list for eight adds without further changes before
+rebuilding. Cached objects of those types receive their reference once, before
+publication, so the version rarely moves. References change without the folder
+lock, so the version is read again after a build and after each indexed probe.
+If it moved, the folder drops the index and answers from the list. Keep the
+hook when refreshing the SDK. Dropping its declaration breaks the build, and
+`FolderMembershipTests` fail if the call is lost.
 
 Rejected: the earlier draft's "canonical cache identity" index disagreed with
 `List.Contains` after a member's reference changed (3 of 9 probe scenarios).
@@ -32,36 +36,43 @@ A temporary set per add was 3-10x slower. A set scoped to `Folders.UpdateAll`
 (a connection added after its cache filled) helped only that path. The startup
 cache fill stayed at 1.1x.
 
-`FolderMembershipTests` (8) replay each operation on a plain list and require
+`FolderMembershipTests` (10) replay each operation on a plain list and require
 the same members, order and return values. They cover duplicates, equal objects
 of other types and connections, ordinal references, members renamed on this or
 another thread, null references assigned later, removal and re-add across the
 threshold, folder path asymmetry, nulls and custom equality. They also run the
 listener lifecycle and queued event-thread batches with concurrent readers.
-The earlier draft fails two of them. They pass on net10.0 and, under Mono, on
-net481.
+Two private seams, set by reflection, rename a member on another thread inside
+`AddObject`: one after the index is built, one after it is probed. Without the
+version re-reads, both of those tests fail. The earlier draft fails two others.
+They pass on net10.0 and, under Mono, on net481.
 
 Synthetic Linux .NET 10 harness with the real `Folder`/`Folders`/`Cache` and
 inline event dispatch. CPUs pinned; medians of 5 warmed runs, before -> after:
 
 | One folder | 5,000 objects | 20,000 objects |
 | --- | ---: | ---: |
-| `Folder.AddObject` only | 364.6 -> 2.35 ms | 5,945 -> 8.57 ms |
-| Cache fill with listener (startup) | 524.9 -> 101.4 ms | 6,461 -> 455.4 ms |
-| Reconnect after clear | 506.6 -> 107.1 ms | 6,577 -> 412.4 ms |
-| Listener attach to filled cache | 382.5 -> 12.1 ms | 5,833 -> 37.7 ms |
-| Move 1,000 out and back | 134.4 -> 12.9 ms | 518.7 -> 13.9 ms |
-| Reference change before every add | 377.2 -> 369.0 ms | 6,264 -> 5,920 ms |
-| One subclass member (list scan) | 369.6 -> 368.6 ms | 6,022 -> 5,451 ms |
+| `Folder.AddObject` only | 370.0 -> 2.52 ms | 6,137 -> 9.61 ms |
+| Cache fill with listener (startup) | 539.1 -> 102.7 ms | 8,502 -> 411.3 ms |
+| Reconnect after clear | 525.1 -> 97.1 ms | 7,099 -> 407.3 ms |
+| Listener attach to filled cache | 500.2 -> 21.4 ms | 8,152 -> 34.8 ms |
+| Move 1,000 out and back | 140.2 -> 14.3 ms | 541.1 -> 12.0 ms |
+| Reference change before every add | 368.0 -> 359.6 ms | 5,473 -> 5,414 ms |
+| One subclass member (list scan) | 358.2 -> 367.2 ms | 6,454 -> 5,459 ms |
 
-Refreshes with unchanged folders and disconnects are unchanged. At 1,000
-objects, the add alone drops from 20.9 to 0.42 ms and reconnect from 36.3 to
+Baselines at 20,000 objects varied between runs: the startup fill took
+6.1-9.2 s here, and 6,461 ms in an earlier series (455 ms after). Refreshes with
+unchanged folders and disconnects are unchanged. In the earlier series at 1,000
+objects, the add alone dropped from 20.9 to 0.42 ms and reconnect from 36.3 to
 16.0 ms. Cold first-in-process runs at that size are noisy. The index adds
 0.8 MB at 20,000. Before the rebuild delay, a reference change before every
 add cost 4.4x baseline.
 
-Limitations: removal is still O(n). Any reassigned reference anywhere
-invalidates every index, which then rebuilds after the delay.
+Limitations: removal is still O(n). Any reassigned reference of an indexed type
+invalidates every index, which then rebuilds after the delay. Assigning a first
+reference (null to value) is not counted. Counting it would invalidate on every
+new cached object during the startup fill. A folder blocked by a null-reference
+member therefore stays on the list scan until a removal, which is still exact.
 `Cache.AddFolder` writes the folder dictionary without the lock that
 `Cache.Folders` and `RemoveFolder` take. A reader of `Cache.Folders` on another
 thread threw during folder creation in a test. Folders detached by a clearing

@@ -94,7 +94,8 @@ namespace XenAPI
 
         partial void OnOpaqueRefChanged()
         {
-            XenObjectReferences.Changed();
+            if (XenObjectReferences.IsIndexedType(GetType()))
+                XenObjectReferences.Changed();
         }
 
         private String path = String.Empty;
@@ -329,13 +330,27 @@ namespace XenAPI
     }
 
     /// <summary>
-    /// Counts changes to assigned opaque_ref values. Cached objects receive their reference once,
-    /// before they are published, so in normal operation this value stays constant. Folder uses
-    /// it to know that its membership index still matches every member's current reference.
+    /// Counts changes to assigned opaque_ref values of the exact types Folder indexes by
+    /// reference. Folder uses it to know that its index still matches every member's reference.
+    /// Cached objects of these types receive their reference once, before they are published,
+    /// so the value rarely moves. Other types (for example Session.logout clearing its reference)
+    /// are not counted: Folder never hashes them. Null to value is not counted either, because
+    /// an indexed member never has a null reference.
     /// </summary>
     internal static class XenObjectReferences
     {
         private static long version;
+
+        /// <summary>
+        /// The types Folders files into folders. They all keep XenObject.Equals, which compares
+        /// opaque_ref only, regardless of type or connection. Exact types only: a subclass could
+        /// override Equals or reimplement opaque_ref.
+        /// </summary>
+        internal static bool IsIndexedType(Type type)
+        {
+            return type == typeof(VM) || type == typeof(Host) || type == typeof(Pool) ||
+                   type == typeof(SR) || type == typeof(VDI) || type == typeof(XenAPI.Network);
+        }
 
         internal static long Version
         {
