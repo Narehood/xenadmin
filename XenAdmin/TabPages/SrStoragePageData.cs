@@ -31,7 +31,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using XenAdmin.Network;
 using XenAPI;
 
@@ -64,8 +63,15 @@ namespace XenAdmin.TabPages
             // Same opaque-reference equality as List.Contains, without scanning
             // every shown VDI for every existing row. An empty grid (the first
             // refresh of a newly selected SR) has nothing to look up.
-            var shown = currentRows.Count == 0 ? null : new HashSet<VDI>(vdis);
-            Removals = currentRows.Where(row => !shown.Contains(disk(row))).ToList();
+            if (currentRows.Count == 0)
+            {
+                Removals = new List<TRow>();
+            }
+            else
+            {
+                var shown = new HashSet<VDI>(vdis);
+                Removals = currentRows.Where(row => !shown.Contains(disk(row))).ToList();
+            }
             Updates = currentRows.Except(Removals).ToList();
             Additions = vdis.Except(Updates.Select(disk)).ToList();
         }
@@ -136,18 +142,7 @@ namespace XenAdmin.TabPages
                 else if (!byUuid.TryGetValue(uuid, out list))
                     return "";
 
-                var text = new StringBuilder();
-                bool comma = false;
-                foreach (var vm in list.Where(vm => vm.Show(true)))
-                {
-                    if (comma)
-                        text.Append(", ");
-                    else
-                        comma = true;
-
-                    text.Append(vm.is_a_snapshot ? string.Format(Messages.SNAPSHOT_BRACKETS, vm.Name()) : vm.Name());
-                }
-                return text.ToString();
+                return VDI.FormatVMNames(list);
             }
         }
     }

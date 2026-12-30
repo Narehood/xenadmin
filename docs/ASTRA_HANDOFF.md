@@ -1,6 +1,6 @@
 # Astra / Astro handoff
 
-Last updated 2026-12-30 (local date). WinForms Storage tab refresh; Memory tab batching for pools; Hextile decoder fixes; WinForms certificate pin parsing; WinForms Memory tab batching for pools.
+Last updated 2026-12-30 (local date). WinForms Storage tab refresh; WinForms certificate pin parsing; WinForms Memory tab batching for pools; Hextile decoder fixes.
 
 ## Start here
 

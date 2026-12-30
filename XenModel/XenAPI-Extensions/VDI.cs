@@ -62,11 +62,19 @@ namespace XenAPI
 
         public string VMsOfVDI()
         {
+            return FormatVMNames(GetVMs());
+        }
 
+        /// <summary>
+        /// The comma-separated names of the shown VMs, with snapshots in brackets,
+        /// as listed in a disk's VM column.
+        /// </summary>
+        public static string FormatVMNames(IEnumerable<VM> vms)
+        {
             StringBuilder sb = new StringBuilder();
             bool comma = false;
 
-            foreach (VM vm in this.GetVMs().Where(vm => vm.Show(true)))
+            foreach (VM vm in vms.Where(vm => vm.Show(true)))
             {
                 if (comma)
                     sb.Append(", ");
