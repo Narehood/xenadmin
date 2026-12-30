@@ -34,6 +34,7 @@ using System.ComponentModel;
 using System.Windows.Forms;
 using XenAdmin.Controls.Ballooning;
 using XenAdmin.Core;
+using XenAdmin.Network;
 using XenAPI;
 
 
@@ -61,6 +62,19 @@ namespace XenAdmin.TabPages
         List<VM> vms = new List<VM>();
         private readonly CollectionChangeEventHandler Host_CollectionChangedWithInvoke;
 
+        // Collection changes arrive through BeginInvoke, so one can be delivered after the page
+        // was hidden or another object was selected. Those late callbacks are ignored.
+        private bool handlersRegistered;
+
+        // Changes every time the handlers are detached, so a Rebuild queued for an earlier
+        // selection does not run after the page was hidden or pointed somewhere else.
+        private int selectionGeneration;
+
+        // The guest metrics record each VM was subscribed through. The VM's guest_metrics
+        // reference can change later, so the record cannot be resolved again to detach it.
+        private readonly Dictionary<VM, VM_guest_metrics> subscribedGuestMetrics =
+            new Dictionary<VM, VM_guest_metrics>(ReferenceEqualityComparer.Instance);
+
         //solution from: http://stackoverflow.com/questions/2612487/how-to-fix-the-flickering-in-user-controls
         protected override CreateParams CreateParams
         {
@@ -78,9 +92,11 @@ namespace XenAdmin.TabPages
             set
             {
                 System.Diagnostics.Trace.Assert(value is Pool || value is Host || value is VM);
-                xenObject = value;
 
+                // Detach from the previous object first: it may belong to another connection.
                 UnregisterHandlers();
+                xenObject = value;
+                handlersRegistered = true;
 
                 vms.Clear();
                 hosts.Clear();
@@ -110,12 +126,18 @@ namespace XenAdmin.TabPages
                 foreach (Host host in hosts)
                     RegisterHostHandlers(host);
 
+                // Every VM is watched once for the page, not once for each host.
+                if (hosts.Count > 0)
+                    RegisterAllVMHandlers(value.Connection);
+
                 foreach (VM vm in vms)
                     RegisterVMHandlers(vm);
 
+                int generation = selectionGeneration;
                 Program.BeginInvoke(Program.MainWindow, () =>
                 {
-                    Rebuild();
+                    if (generation == selectionGeneration)
+                        Rebuild();
                 });
             }
         }
@@ -130,9 +152,14 @@ namespace XenAdmin.TabPages
         private readonly CollectionChangeEventHandler VM_CollectionChangedWithInvoke;
         private void RegisterHostHandlers(Host host)
         {
+            host.PropertyChanged -= host_PropertyChanged;
             host.PropertyChanged += host_PropertyChanged;
-            host.Connection.Cache.RegisterCollectionChanged<VM>(VM_CollectionChangedWithInvoke);
-            foreach (VM vm in host.Connection.Cache.VMs)
+        }
+
+        private void RegisterAllVMHandlers(IXenConnection connection)
+        {
+            connection.Cache.RegisterCollectionChanged<VM>(VM_CollectionChangedWithInvoke);
+            foreach (VM vm in connection.Cache.VMs)
                 RegisterAllVMHandlers(vm);
         }
 
@@ -144,21 +171,36 @@ namespace XenAdmin.TabPages
 
         private void VM_CollectionChanged(object sender, CollectionChangeEventArgs e)
         {
-            if (e.Action == CollectionChangeAction.Remove)
-            {
-                VM vm = e.Element as VM;
+            VM vm = e.Element as VM;
+            if (e.Action == CollectionChangeAction.Remove && vm != null)
                 UnregisterVMHandlers(vm);
+
+            if (!handlersRegistered || vm == null || vm.Connection != xenObject.Connection)
+                return;
+
+            if (xenObject is Pool &&
+                (e.Action == CollectionChangeAction.Add || e.Action == CollectionChangeAction.Remove))
+            {
+                // A pool shows a row per host, and adding or removing a VM does not change the
+                // hosts. Refresh the rows once when the current batch of updates has been applied.
+                if (e.Action == CollectionChangeAction.Add)
+                    RegisterAllVMHandlers(vm);
+                _rebuild_needed = true;
+                return;
             }
+
             XenObject = xenObject;  // have to recalculate list of VMs etc.
         }
 
         private void Host_CollectionChanged(object sender, CollectionChangeEventArgs e)
         {
-            if (e.Action == CollectionChangeAction.Remove)
-            {
-                Host host = e.Element as Host;
+            Host host = e.Element as Host;
+            if (e.Action == CollectionChangeAction.Remove && host != null)
                 UnregisterHostHandlers(host);
-            }
+
+            if (!handlersRegistered || host == null || host.Connection != xenObject.Connection)
+                return;
+
             XenObject = xenObject;
         }
 
@@ -177,25 +219,38 @@ namespace XenAdmin.TabPages
 
         private void RegisterVMGuestMetrics(VM vm)
         {
+            UnregisterVMGuestMetrics(vm);
             VM_guest_metrics guest_metrics = vm.Connection.Resolve(vm.guest_metrics);
             if (guest_metrics != null)
             {
                 guest_metrics.PropertyChanged -= guest_metrics_PropertyChanged;
                 guest_metrics.PropertyChanged += guest_metrics_PropertyChanged;
+                subscribedGuestMetrics[vm] = guest_metrics;
+            }
+        }
+
+        private void UnregisterVMGuestMetrics(VM vm)
+        {
+            if (subscribedGuestMetrics.TryGetValue(vm, out VM_guest_metrics guest_metrics))
+            {
+                guest_metrics.PropertyChanged -= guest_metrics_PropertyChanged;
+                subscribedGuestMetrics.Remove(vm);
             }
         }
 
         private void UnregisterHandlers()
         {
+            handlersRegistered = false;
+            selectionGeneration++;
+            _rebuild_needed = false;
+
             foreach (Host host in hosts)
                 UnregisterHostHandlers(host);
 
             if (xenObject != null)
             {
-                Pool pool = xenObject as Pool;
-                if (pool != null)
-                    pool.Connection.Cache.DeregisterCollectionChanged<Host>(Host_CollectionChangedWithInvoke);
-
+                xenObject.Connection.Cache.DeregisterCollectionChanged<Host>(Host_CollectionChangedWithInvoke);
+                xenObject.Connection.Cache.DeregisterCollectionChanged<VM>(VM_CollectionChangedWithInvoke);
                 xenObject.Connection.XenObjectsUpdated -= XenObjectsUpdated;
                 foreach (VM vm in xenObject.Connection.Cache.VMs)
                     UnregisterVMHandlers(vm);
@@ -204,35 +259,44 @@ namespace XenAdmin.TabPages
             foreach (VM vm in vms)
                 UnregisterVMHandlers(vm);  // Should duplicate above line, but let's be safe
 
-            foreach (Control c in pageContainerPanel.Controls)
-            {
-                VMMemoryRow vmRow = c as VMMemoryRow;
-                if (vmRow != null)
-                {
-                    vmRow.UnregisterHandlers();
-                    continue;
-                }
+            // Also covers a VM that has already left the cache.
+            foreach (VM_guest_metrics guest_metrics in subscribedGuestMetrics.Values)
+                guest_metrics.PropertyChanged -= guest_metrics_PropertyChanged;
+            subscribedGuestMetrics.Clear();
 
-                HostMemoryRow hostRow = c as HostMemoryRow;
-                if (hostRow != null)
-                {
-                    hostRow.UnregisterHandlers();
-                }
-            }
+            foreach (Control c in pageContainerPanel.Controls)
+                UnregisterRowHandlers(c);
+        }
+
+        private static void UnregisterRowHandlers(Control c)
+        {
+            if (c is VMMemoryRow vmRow)
+                vmRow.UnregisterHandlers();
+            else if (c is HostMemoryRow hostRow)
+                hostRow.UnregisterHandlers();
         }
 
         private void UnregisterHostHandlers(Host host)
         {
-            host.Connection.Cache.DeregisterCollectionChanged<VM>(VM_CollectionChangedWithInvoke);
+            host.PropertyChanged -= host_PropertyChanged;
         }
 
         private void UnregisterVMHandlers(VM vm)
         {
             vm.PropertyChanged -= vm_PropertyChanged;
             vm.PropertyChanged -= vm_PropertyChanged_allVMs;
-            VM_guest_metrics guest_metrics = vm.Connection.Resolve(vm.guest_metrics);
-            if (guest_metrics != null)
-                guest_metrics.PropertyChanged -= guest_metrics_PropertyChanged;
+            UnregisterVMGuestMetrics(vm);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                UnregisterHandlers();
+                if (components != null)
+                    components.Dispose();
+            }
+            base.Dispose(disposing);
         }
 
         public override void PageHidden()
@@ -262,6 +326,13 @@ namespace XenAdmin.TabPages
             if (!((VM)sender).IsRealVm())
                 return;
 
+            if (xenObject is Pool && IsMemoryProperty(e.PropertyName))
+            {
+                // A host row totals the memory settings of the VMs resident on it.
+                _rebuild_needed = true;
+                return;
+            }
+
             // These are used by MainWindow.VMHome() to determine which host the VM belongs to
             if (e.PropertyName == "power_state" || e.PropertyName == "VBDs" || e.PropertyName == "affinity" ||
 
@@ -270,7 +341,9 @@ namespace XenAdmin.TabPages
             {
                 if (xenObject is Pool)
                 {
-                    XenObject = xenObject;  // have to recalculate list of VMs etc.
+                    // A pool's rows are its hosts, which a VM change cannot add or remove. Mark the
+                    // rows for one refresh after this batch instead of reattaching every handler.
+                    _rebuild_needed = true;
                     return;
                 }
                 if (xenObject is Host)
@@ -288,6 +361,12 @@ namespace XenAdmin.TabPages
             }
         }
 
+        private static bool IsMemoryProperty(string propertyName)
+        {
+            return propertyName == "memory_static_min" || propertyName == "memory_static_max" ||
+                   propertyName == "memory_dynamic_min" || propertyName == "memory_dynamic_max";
+        }
+
         private void guest_metrics_PropertyChanged(object sender, PropertyChangedEventArgs e)
         {
             if (e.PropertyName == "other")
@@ -299,7 +378,7 @@ namespace XenAdmin.TabPages
         private bool _rebuild_needed = false;
         private void XenObjectsUpdated(object sender, EventArgs e)
         {
-            if (_rebuild_needed)
+            if (_rebuild_needed && handlersRegistered)
                 Rebuild();
         }
 
@@ -383,6 +462,7 @@ namespace XenAdmin.TabPages
                 if (scroll > pageContainerPanel.VerticalScroll.Maximum)
                     scroll = pageContainerPanel.VerticalScroll.Maximum;
                 pageContainerPanel.VerticalScroll.Value = scroll;  // Without this, the scroll bar can jump around while the page is being rebuilt
+                UnregisterRowHandlers(c);  // Dispose does not detach a row from the VMs it watches
                 c.Dispose();
             }
             _rebuilding = false;       

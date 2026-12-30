@@ -1,8 +1,64 @@
 # Astra / Astro handoff
 
-Last updated 2026-12-30 (local date). Hextile decoder fixes.
+Last updated 2026-12-30 (local date). WinForms Memory tab batching for pools; Hextile decoder fixes.
 
 ## Start here
+
+### WinForms Memory tab batching for pools (2026-12-30)
+
+Commit `9cae973b7` stops the pool Memory tab from re-running its whole setup
+for each VM change. Power, placement, disk, name, visibility and dynamic
+memory changes, and VM additions or removals, now mark the page dirty. The
+host rows are rebuilt once at the existing `XenObjectsUpdated` boundary. Host
+membership changes still re-run setup. VM handlers are attached once per page
+instead of once per host. Dynamic memory changes now also refresh pool host
+rows, whose totals include them.
+
+The change also fixes handler lifetimes. Switching selection used to detach
+the new object's connection and leave the old pool attached. Host handlers
+were added on each setup and never removed. Rows replaced by a rebuild stayed
+subscribed to live VMs. Host rows now detach from the exact VM and metrics
+records they joined. Guest metrics detach from the record that was joined.
+Hiding, reselecting or disposing the page drops queued rebuilds and late
+collection callbacks.
+
+`MemoryPageTests` (18 tests, net10.0 only) compile-links the production
+`BallooningPage`, `HostMemoryRow` and `HostMemoryControls` sources against
+`MemoryPageSurface.cs`, a portable stand-in for the WinForms members they use.
+The tests cover batching, VM additions and removals, migration, host addition
+and removal, dynamic memory changes, hide and show, connection loss while
+dirty, 20 pool-switch/disconnect cycles, late callbacks from another connection,
+host and VM selections, replaced rows and guest metrics. Seventeen fail
+against `695e94886`; the host/VM selection check passes on both. The net481
+build excludes these files.
+
+The benchmark used 64 hosts with one CPU and `MemoryMax=512M`, against that
+same stand-in. Medians of 5 warm runs on a fresh page:
+
+| Case | VMs | Before | After |
+|---|---|---|---|
+| One VM shutdown | 1,000 | 142.7 ms, 37.9 MB | 3.36 ms, 0.84 MB |
+| One VM shutdown | 5,000 | 887 ms, 174 MB | 14.2 ms, 3.4 MB |
+| 200 changes, one update | 1,000 | 8.32 s, 3.79 GB | 14.6 ms, 1.3 MB |
+| 200 changes, one update | 5,000 | 64.5 s, 17.4 GB | 14.5 ms, 3.6 MB |
+| 200 separate updates | 5,000 | 62.3 s | 3.05 s |
+| Select pool | 5,000 | 137 ms | 15.8 ms |
+
+Thread CPU tracks wall time. After 20 cycles at 1,000 VMs, the old code held
+20,468 page and 537,040 row handlers, including 534,848 on disposed rows. One
+host had 400 handlers and the heap grew from 8.2 to 90.4 MB. The new code
+holds the starting 1,178 and 2,192 handlers with none on disposed rows. At
+5,000 VMs, its heap stays at 48.4-48.5 MB from cycles 1 to 20. A one-time
+12 MB jump at the first repopulation also occurs without the page.
+
+Limitations: each update that dirties a pool still recreates every host row.
+That is 15 ms per update at 5,000 VMs here, before native control creation.
+Native controls, layout, painting, `MemoryRowLabel` and VM rows were stubbed.
+Live pools, a Windows desktop and screen readers were not tested. The Linux
+`XenAdmin` build stops at resource generation. The changed files and their
+designers were compiled against real WinForms in a scratch
+`net10.0-windows` project. Harness and raw results are outside the repository
+(`~/.cache/10wh2/pr-memory/`).
 
 ### Hextile decoder fixes (2026-12-30)
 

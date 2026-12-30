@@ -27,6 +27,16 @@
     <Compile Include="..\XcpNgCenter.Shell.Tests\ActionSessionOwnershipTests.cs" Link="ActionSessionOwnershipTests.cs" />
     <Compile Include="..\XcpNgCenter.Shell.Tests\HttpAsyncTransportTests.cs" Link="HttpAsyncTransportTests.cs" />
   </ItemGroup>
+  <!-- The WinForms Memory tab only ships for net10.0-windows. Its page and host-row sources run here
+       against the small control surface in MemoryPageSurface.cs, so they are tested on Linux too. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <Compile Include="..\XenAdmin\TabPages\BallooningPage.cs" Link="Production\BallooningPage.cs" />
+    <Compile Include="..\XenAdmin\Controls\Ballooning\HostMemoryRow.cs" Link="Production\HostMemoryRow.cs" />
+    <Compile Include="..\XenAdmin\Controls\Ballooning\HostMemoryControls.cs" Link="Production\HostMemoryControls.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' != 'net10.0'">
+    <Compile Remove="MemoryPageSurface.cs;MemoryPageTests.cs" />
+  </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net481'">
     <Reference Include="System.IO.Compression" />
   </ItemGroup>
