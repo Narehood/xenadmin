@@ -20,6 +20,7 @@ public sealed class WindowsInstallerUpdateTests : IDisposable
     private readonly HttpClient _client;
     private readonly ShellUpdateInstaller _installer;
     private readonly ShellUpdateOffer _offer;
+    private bool _elevated;
 
     public WindowsInstallerUpdateTests()
     {
@@ -30,7 +31,7 @@ public sealed class WindowsInstallerUpdateTests : IDisposable
             { schemaVersion = 1, packageType = "msi", version = ShellVersionInfo.Current.ToString(4) }));
         _client = new HttpClient(new Handler(_downloads));
         _installer = new ShellUpdateInstaller(_root, executable, true, false, Architecture.X64,
-            Path.Combine(_root, "cache"), _ => false, () => false, _client);
+            Path.Combine(_root, "cache"), _ => false, () => _elevated, _client);
         var archive = Asset($"XcpNgCenter.Shell-win-x64-{_version}.zip", HelperArchive());
         var setup = Asset($"XcpNgCenter.Shell-Setup-win-x64-{_version}.exe", "trusted setup"u8.ToArray());
         _offer = new ShellUpdateOffer(_version, "v" + _version, "Helium", "", null, archive) { WindowsSetup = setup };
@@ -38,9 +39,12 @@ public sealed class WindowsInstallerUpdateTests : IDisposable
 
     private string Marker => Path.Combine(_root, ShellInstallation.MarkerFileName);
 
-    [Fact]
-    public async Task ManagedOfferEnablesDownloadThenRestartWithoutReplacingInstalledFiles()
+    [Theory]
+    [InlineData(false, "Continue to approval")]
+    [InlineData(true, "Restart & install")]
+    public async Task ManagedOfferEnablesDownloadThenRestartWithoutReplacingInstalledFiles(bool elevated, string acceptLabel)
     {
+        _elevated = elevated;
         var main = (MainViewModel)RuntimeHelpers.GetUninitializedObject(typeof(MainViewModel));
         typeof(MainViewModel).GetField("_updateInstaller", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(main, _installer);
         var applyOffer = typeof(MainViewModel).GetMethod("ApplyUpdateOffer", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -60,6 +64,11 @@ public sealed class WindowsInstallerUpdateTests : IDisposable
 
         var prepared = Assert.IsType<PreparedShellUpdate>(_installer.TryGetPreparedUpdate(_offer));
         Assert.True(prepared.UsesWindowsSetup);
+        var prompt = main.CreateUpdateRestartRequest(_offer, prepared);
+        Assert.Equal(acceptLabel, prompt.AcceptLabel);
+        Assert.Contains("Windows Setup", prompt.Message);
+        Assert.Equal(!elevated, prompt.Message.Contains("administrator approval"));
+        if (elevated) Assert.DoesNotContain("approval", main.UpdateBannerMessage);
         Assert.False(Directory.Exists(prepared.PayloadDirectory));
         Assert.Null(_installer.TryGetPreparedUpdate(_offer with { IsPrerelease = true }));
         Assert.Null(_installer.TryGetPreparedUpdate(_offer with { WindowsSetup = null }));

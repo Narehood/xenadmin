@@ -59,11 +59,33 @@ public sealed partial class ShellUpdateInstaller
         // directory. Setup reads the registered path and retains the MSI for repair.
         var info = WindowsSetupStartInfo(updateRoot, version);
         RejectPathLinks(info.FileName);
+        using var activity = SignalWindowsSetupRunning(updateRoot);
         using var setup = Process.Start(info) ?? throw new InvalidOperationException("Windows Setup could not start.");
         setup.WaitForExit();
         if (WindowsSetupRequiresReboot(setup.ExitCode)) return true;
         EnsureWindowsInstallation(installDirectory, version);
         return false;
+    }
+
+    private const string SetupRunningFile = "setup-running";
+
+    // The unelevated broker may not be able to inspect the elevated process.
+    // Windows removes this marker even if the helper exits unexpectedly.
+    internal static FileStream SignalWindowsSetupRunning(string updateRoot) =>
+        new(Path.Combine(updateRoot, SetupRunningFile), FileMode.CreateNew, FileAccess.Write,
+            FileShare.Read | FileShare.Delete, 1, FileOptions.DeleteOnClose);
+
+    internal static void CleanupAfterWindowsSetup(int brokerPid, Action<int> waitForExit, Action startCleanup)
+    {
+        // Setup has no portable rollback decision. Keep the result available until
+        // the verified broker has finished reading it and reopening the desktop.
+        try { waitForExit(brokerPid); }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"Retaining Windows Setup staging because broker exit could not be confirmed: {ex}");
+            return;
+        }
+        startCleanup();
     }
 
     internal static ProcessStartInfo WindowsSetupStartInfo(string updateRoot, Version version) => new()

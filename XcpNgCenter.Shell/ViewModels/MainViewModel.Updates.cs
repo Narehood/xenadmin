@@ -313,7 +313,7 @@ public partial class MainViewModel
     {
         UpdateBannerTitle = $"Update ready — {offer.DisplayVersion}";
         UpdateBannerMessage = _preparedUpdate?.UsesWindowsSetup == true
-            ? "The update is downloaded. Restart to verify it again and run Windows Setup with administrator approval."
+            ? "The update is downloaded. Restart to verify it again and run Windows Setup."
             : _updateInstaller.RequiresElevationForInstall
             ? "The update is downloaded. Installation will verify it again and requires Windows administrator approval."
             : "The update is downloaded. Restart to verify and install it in the current application directory.";
@@ -322,28 +322,34 @@ public partial class MainViewModel
         UpdateActionLabel = "Restart & install";
     }
 
+    internal ShellConfirmRequest CreateUpdateRestartRequest(ShellUpdateOffer offer, PreparedShellUpdate update)
+    {
+        var requiresElevation = _updateInstaller.RequiresElevationForInstall;
+        var permissionMessage = !requiresElevation ? string.Empty
+            : update.UsesWindowsSetup ? " Windows will ask for administrator approval to run the installer."
+            : $" Windows will show an administrator approval prompt before replacing the protected application files. Only the installer helper is elevated. {ShellBranding.ShortName} will reopen normally.";
+        return new ShellConfirmRequest
+        {
+            Title = $"Restart to install {offer.DisplayVersion}?",
+            Message = update.UsesWindowsSetup
+                ? $"{ShellBranding.DisplayName} will verify the update, close active server sessions and run Windows Setup.{permissionMessage} The app will reopen unless Windows needs a restart. Saved connections and settings are kept."
+                : $"{ShellBranding.DisplayName} will verify the downloaded update, then close, replace the files in {_updateInstaller.InstallDirectory}, and reopen automatically. Active server sessions will be closed.{permissionMessage}",
+            AcceptLabel = requiresElevation ? "Continue to approval" : "Restart & install",
+            CancelLabel = "Later"
+        };
+    }
+
     private async Task PromptToRestartForUpdateAsync()
     {
         if (_pendingUpdate == null || _preparedUpdate == null)
             return;
 
         var windowsSetup = _preparedUpdate.UsesWindowsSetup;
-        var requiresElevation = windowsSetup || _updateInstaller.RequiresElevationForInstall;
-        var permissionMessage = requiresElevation
-            ? $" Windows will show an administrator approval prompt before replacing the protected application files. Only the installer helper is elevated; {ShellBranding.ShortName} will reopen normally."
-            : string.Empty;
         IsUpdateDownloading = true;
         try
         {
-            var restart = await ShellConfirmPrompt.ConfirmAsync(new ShellConfirmRequest
-            {
-                Title = $"Restart to install {_pendingUpdate.DisplayVersion}?",
-                Message = windowsSetup
-                    ? $"{ShellBranding.DisplayName} will verify the update, close active server sessions and run Windows Setup with administrator approval. The app will reopen unless Windows needs a restart. Saved connections and settings are kept."
-                    : $"{ShellBranding.DisplayName} will verify the downloaded update, then close, replace the files in {_updateInstaller.InstallDirectory}, and reopen automatically. Active server sessions will be closed.{permissionMessage}",
-                AcceptLabel = requiresElevation ? "Continue to approval" : "Restart & install",
-                CancelLabel = "Later"
-            }).ConfigureAwait(true);
+            var restart = await ShellConfirmPrompt.ConfirmAsync(CreateUpdateRestartRequest(_pendingUpdate, _preparedUpdate))
+                .ConfigureAwait(true);
             if (!restart) return;
 
             if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)

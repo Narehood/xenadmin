@@ -580,7 +580,7 @@ public sealed partial class ShellUpdateInstaller
             // The installer may still be replacing files if the wait fails.
             // Never try to start a partially applied build on a timeout.
             validatedContext = false;
-            var result = WaitForUpdateResult(updateRoot);
+            var result = WaitForUpdateResult(updateRoot, windowsSetup: manifest.SetupDigest != null);
             if (string.IsNullOrWhiteSpace(result.ErrorMessage)
                 && !string.Equals(result.Version, manifest.Version, StringComparison.Ordinal))
             {
@@ -981,12 +981,13 @@ public sealed partial class ShellUpdateInstaller
         string? errorMessage = null;
         Action? rollback = null;
         var restartWindows = false;
+        var brokerPid = 0;
         try
         {
             // A failed broker launch must not leave an installer armed to run when
             // the user later closes the application normally.
             File.WriteAllText(Path.Combine(updateRoot, ApplyReadyFile), "ready");
-            WaitForRestartBroker(updateRoot, manifest.CacheRoot);
+            brokerPid = WaitForRestartBroker(updateRoot, manifest.CacheRoot);
             WaitForProcessExit(waitPid);
             if (!Version.TryParse(manifest.Version, out var expectedVersion))
                 throw new InvalidDataException("The prepared update version is invalid.");
@@ -1018,7 +1019,8 @@ public sealed partial class ShellUpdateInstaller
                 return 1;
             if (manifest.SetupDigest != null)
             {
-                if (!restartWindows) TryStartProtectedCleanup(installDirectory, updateRoot);
+                if (!restartWindows)
+                    CleanupAfterWindowsSetup(brokerPid, WaitForProcessExit, () => TryStartProtectedCleanup(installDirectory, updateRoot));
                 return 0;
             }
 
@@ -1220,11 +1222,20 @@ public sealed partial class ShellUpdateInstaller
         Thread.Sleep(250);
     }
 
-    private static UpdateResult WaitForUpdateResult(string updateRoot, string file = UpdateResultFileName)
+    internal static UpdateResult WaitForUpdateResult(string updateRoot, string file = UpdateResultFileName,
+        bool windowsSetup = false, int maxIdlePolls = 720)
     {
         var path = Path.Combine(updateRoot, file);
-        for (var attempt = 0; attempt < 720; attempt++)
+        var activity = windowsSetup ? Path.Combine(updateRoot, SetupRunningFile) : null;
+        var idlePolls = 0;
+        while (idlePolls < maxIdlePolls)
         {
+            if (activity != null && File.Exists(activity))
+            {
+                idlePolls = 0;
+                Thread.Sleep(250);
+                continue;
+            }
             try
             {
                 if (File.Exists(path))
@@ -1243,6 +1254,7 @@ public sealed partial class ShellUpdateInstaller
                 // The elevated helper may still be committing the result.
             }
 
+            idlePolls++;
             Thread.Sleep(250);
         }
 
@@ -1678,7 +1690,7 @@ public sealed partial class ShellUpdateInstaller
         return client;
     }
 
-    private sealed class UpdateResult
+    internal sealed class UpdateResult
     {
         [JsonPropertyName("version")]
         public string Version { get; set; } = string.Empty;

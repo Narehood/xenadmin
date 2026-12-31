@@ -327,7 +327,7 @@ public sealed partial class ShellUpdateInstaller
         return ArchivePath.GetSafeExtractPath(cacheRoot, "." + Path.GetFileName(launchRoot) + ".broker-ready");
     }
 
-    private static void WaitForRestartBroker(string launchRoot, string? cacheRoot)
+    private static int WaitForRestartBroker(string launchRoot, string? cacheRoot)
         => WaitForRestartBrokerAsync(launchRoot, cacheRoot, TimeSpan.FromMinutes(1), GetLiveProcessExecutable)
             .GetAwaiter().GetResult();
 
@@ -342,7 +342,7 @@ public sealed partial class ShellUpdateInstaller
         catch (InvalidOperationException) { return null; }
     }
 
-    internal static async Task WaitForRestartBrokerAsync(string launchRoot, string? cacheRoot,
+    internal static async Task<int> WaitForRestartBrokerAsync(string launchRoot, string? cacheRoot,
         TimeSpan timeout, Func<int, string?> resolveExecutable)
     {
         var acknowledgement = GetBrokerAcknowledgementPath(cacheRoot, launchRoot);
@@ -370,7 +370,7 @@ public sealed partial class ShellUpdateInstaller
                 var executable = pid > 0 ? resolveExecutable(pid) : null;
                 if (string.IsNullOrWhiteSpace(executable) || !PathEquals(executable, brokerExecutable))
                     throw new InvalidDataException("The restart broker does not match the verified package.");
-                return;
+                return pid;
             }
             await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(250, Math.Max(1, (timeout - elapsed.Elapsed).TotalMilliseconds))))
                 .ConfigureAwait(false);
