@@ -38,6 +38,30 @@ public sealed class ShellUpdateBootstrapTests
     }
 
     [Fact]
+    public async Task SetupIsReverifiedInPrivateStagingBeforeAnyHelperCanLaunch()
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.CreateArchive();
+        var name = ShellGitHubUpdateChecker.WindowsSetupName(fixture.Version);
+        var bytes = "authenticated setup"u8.ToArray();
+        var setup = new ShellUpdateAsset(name, "https://github.com/example/setup", bytes.Length,
+            "sha256:" + Convert.ToHexString(SHA256.HashData(bytes)));
+        var source = Path.Combine(fixture.Cache, name);
+        File.WriteAllBytes(source, bytes);
+        Task Prepare() => ShellUpdateInstaller.PrepareLaunchPayloadAsync(fixture.Cache, fixture.Launch,
+            fixture.Install, fixture.Version, archive, TestContext.Current.CancellationToken, setup);
+        await Prepare();
+        bytes[0] ^= 1;
+        File.WriteAllBytes(source, bytes);
+        Assert.Equal("authenticated setup", File.ReadAllText(Path.Combine(fixture.Launch, name)));
+        ShellUpdateInstaller.RemoveUnlaunchedPayload(fixture.Launch);
+        await Assert.ThrowsAsync<InvalidDataException>(Prepare);
+        Assert.False(Directory.Exists(Path.Combine(fixture.Launch, "payload")));
+        Assert.False(File.Exists(Path.Combine(fixture.Launch, "update.json")));
+        Assert.Empty(Directory.GetFileSystemEntries(fixture.Install));
+    }
+
+    [Fact]
     public async Task ChangedArchiveIsRejectedBeforeExtractionOrInstallation()
     {
         using var fixture = new Fixture();
@@ -131,7 +155,63 @@ public sealed class ShellUpdateBootstrapTests
             TimeSpan.FromSeconds(5), pid => pid == 123 ? Path.Combine(fixture.Launch, "payload", fixture.Executable) : null);
         Assert.False(waiting.IsCompleted);
         fixture.AcknowledgeBroker();
-        await waiting;
+        Assert.Equal(123, await waiting);
+    }
+
+    [Fact]
+    public async Task ActiveSetupPausesOnlyTheManagedBrokerTimeout()
+    {
+        using var fixture = new Fixture();
+        var cancellation = TestContext.Current.CancellationToken;
+        Task<ShellUpdateInstaller.UpdateResult> waiting;
+        using (ShellUpdateInstaller.SignalWindowsSetupRunning(fixture.Launch))
+        {
+            waiting = Task.Run(() => ShellUpdateInstaller.WaitForUpdateResult(
+                fixture.Launch, windowsSetup: true, maxIdlePolls: 1), cancellation);
+            Assert.Throws<TimeoutException>(() => ShellUpdateInstaller.WaitForUpdateResult(fixture.Launch, maxIdlePolls: 1));
+            File.WriteAllText(Path.Combine(fixture.Launch, "update-result.json"), """{"version":"1.2.3.4","restartWindows":true}""");
+            await Task.Delay(500, cancellation);
+            Assert.False(waiting.IsCompleted);
+        }
+        Assert.True((await waiting.WaitAsync(TimeSpan.FromSeconds(5), cancellation)).RestartWindows);
+    }
+
+    [Fact]
+    public async Task WindowsSetupKeepsResultUntilTheVerifiedBrokerFinishesRestarting()
+    {
+        using var fixture = new Fixture();
+        fixture.AcknowledgeBroker();
+        var broker = await ShellUpdateInstaller.WaitForRestartBrokerAsync(fixture.Launch, fixture.Cache,
+            TimeSpan.FromSeconds(1), _ => Path.Combine(fixture.Launch, "payload", fixture.Executable));
+        var result = Path.Combine(fixture.Launch, "update-result.json");
+        File.WriteAllText(result, """{"version":"1.2.3.4"}""");
+        var cancellation = TestContext.Current.CancellationToken;
+        var waiting = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var exited = new ManualResetEventSlim();
+        var cleanup = Task.Run(() => ShellUpdateInstaller.CleanupAfterWindowsSetup(broker, pid =>
+        {
+            waiting.SetResult(pid);
+            if (!exited.Wait(TimeSpan.FromSeconds(5), cancellation)) throw new TimeoutException();
+        }, () => Directory.Delete(fixture.Launch, recursive: true)), cancellation);
+        try
+        {
+            Assert.Equal(123, await waiting.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellation));
+            Assert.False(cleanup.IsCompleted);
+            Assert.Equal("1.2.3.4", ShellUpdateInstaller.WaitForUpdateResult(fixture.Launch, windowsSetup: true, maxIdlePolls: 1).Version);
+        }
+        finally
+        {
+            exited.Set();
+            await cleanup;
+        }
+        Assert.False(Directory.Exists(fixture.Launch));
+    }
+
+    [Fact]
+    public void WindowsSetupRetainsStagingIfBrokerExitIsUnknown()
+    {
+        ShellUpdateInstaller.CleanupAfterWindowsSetup(123, _ => throw new TimeoutException(),
+            () => Assert.Fail("The broker could still need the update result."));
     }
 
     [Fact]

@@ -22,10 +22,10 @@ on:
         type: boolean
         default: false
       codename:
-        description: "Optional build label shown in Settings → About (defaults to Awa if omitted)"
+        description: "Optional build label shown in Settings → About (defaults to Helium if omitted)"
         required: false
         type: string
-        default: "Awa"
+        default: "Helium"
 
 permissions:
   contents: read
@@ -83,7 +83,7 @@ jobs:
           }
           $codename = $env:INPUT_CODENAME.Trim()
           if ($codename -match "[\r\n]") { throw 'codename must be a single line.' }
-          if (!$codename) { $codename = 'Awa' }
+          if (!$codename) { $codename = 'Helium' }
           "version=$version", "tag=$tag", "revision=$revision", "codename=$codename" >> $env:GITHUB_OUTPUT
 
   publish-windows:

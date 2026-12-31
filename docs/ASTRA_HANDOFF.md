@@ -1,8 +1,45 @@
 # Astra / Astro handoff
 
-Last updated 2026-12-30 (local date). Virtualized Avalonia infrastructure tree; WinForms Memory tab batching for pools; Hextile decoder fixes; WinForms certificate pin parsing; WinForms Storage tab refresh; Folder membership index.
+Last updated 2026-12-30 (local date). Helium Windows updates, virtualized Avalonia infrastructure tree, WinForms Memory tab batching for pools, Hextile decoder fixes, WinForms certificate pin parsing, WinForms Storage tab refresh and folder membership index.
 
 ## Start here
+
+### Windows Installer updates and Helium (2026-12-30, R04 follow-up)
+
+Commit `7b1377e8d` enables **Download update** and **Restart & install** for
+Windows x64 copies installed by Setup or MSI. Awa users seeing the installer
+notice must run the Setup EXE once to acquire the new updater. Helium is the
+default codename in MSBuild, local publishing, the manual release workflow
+and release notes. See [desktop installers](desktop-installers.md).
+
+The release ZIP supplies the helper and restart broker. The same release's
+Setup EXE performs the MSI upgrade and preserves the repair source. This
+downloads both files. The installed bootstrap authenticates both against
+fresh publisher metadata in protected staging before starting the helpers.
+Setup runs only after broker acknowledgement and app exit. The confirmation
+asks for approval only when the helper needs elevation. While Setup runs,
+the helper holds a delete-on-close marker that pauses the broker's timeout.
+Protected cleanup waits for the verified restart broker to exit and retains
+staging if that wait times out. The installation marker and machine
+registration must agree on the folder and release. Windows Installer owns
+rollback. A completed upgrade that fails to launch needs Windows repair.
+A Windows restart request suppresses automatic relaunch. Failed and reboot
+cases can leave staging files. Portable replacement still rejects package
+markers, and DEB/RPM updates remain manual.
+
+`WindowsInstallerUpdateTests`, `ShellUpdateBootstrapTests` and
+`ShellUpdateChannelTests` cover offer and cache eligibility, download,
+channel selection, private-copy verification, tampering, elevation arguments
+and Setup exit codes. Regression tests cover both elevation states, a slow
+installation, a delayed broker read and a timeout. A Linux process probe
+delayed the staged broker by 600 ms and confirmed its relaunch callback ran
+before cleanup. A simulated Windows restart request kept the app closed
+and staging intact. A temporary Avalonia headless probe checked the popup button
+in all three states. A Linux probe simulating Windows build
+`2026.12.29.341` downloaded and verified the published `2026.12.30.342` ZIP
+and Setup EXE. Both releases' MSIs were checked for matching registration,
+upgrade family and installation markers. These checks did not run Windows
+Setup, UAC, an actual in-app MSI upgrade or a post-upgrade desktop restart.
 
 ### Virtualized infrastructure tree (2026-12-30)
 

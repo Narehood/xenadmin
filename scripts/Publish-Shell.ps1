@@ -9,7 +9,7 @@ param(
     [string] $WindowsStagingDirectory,
     [ValidatePattern('^\d+$')]
     [string] $BuildRevision = '0',
-    [string] $Codename = 'Awa',
+    [string] $Codename = 'Helium',
     [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')]
     [string] $ReleaseVersion
 )
