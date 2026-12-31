@@ -2,7 +2,7 @@
 
 Windows and Linux management client for [XCP-ng](https://xcp-ng.org) environments — manage hosts, pools, storage, networks, and virtual machines.
 
-The published app is **XCP-NG Center - Unofficial** (codename Awa), an Avalonia client for Windows and Linux. The classic WinForms client, `XenAdmin`, remains in this repository for Windows. The official graphical client for XCP-ng is [Xen Orchestra](https://xen-orchestra.com). XCP-ng Center is maintained by community members and hosted by the XCP-ng project.
+**XCP-NG Center - Unofficial** (codename Helium) is the Avalonia client for Windows and Linux. The classic WinForms client, `XenAdmin`, remains in this repository for Windows. The official graphical client for XCP-ng is [Xen Orchestra](https://xen-orchestra.com). XCP-ng Center is maintained by community members and hosted by the XCP-ng project.
 
 ![XCP-NG Center - Unofficial](branding-xcp-ng/Images/XCP-ng_Center_Screenshot.png)
 
@@ -15,7 +15,7 @@ Download a stable release from [GitHub Releases](https://github.com/Narehood/xen
 | Windows x64 | Setup EXE, MSI, portable ZIP |
 | Linux x64 | DEB, RPM, portable tar.gz |
 
-All formats include the .NET runtime. See [installation and upgrades](docs/desktop-installers.md) for setup, silent deployment, repair and removal. Installers keep user settings and connections. Installer-managed copies use installer upgrades through **View release**.
+All formats include the .NET runtime. See [installation and upgrades](docs/desktop-installers.md) for setup, silent deployment, repair and removal. Installers keep user settings and connections. Windows installations can upgrade from the app through Windows Installer. If an older build only offers **Releases**, close the app and run the new Windows Setup EXE once. DEB and RPM installations use their package manager.
 
 For a portable copy, extract the whole archive into a folder you can write to, and run it from there. Leave the shell files at the root of that folder, next to `INSTALL.TXT`.
 
@@ -33,7 +33,7 @@ Keep the extracted folder intact. If Windows blocks the app or it closes before 
 
 ### Linux
 
-A normal desktop session already has the libraries Awa needs. On a minimal system, install the [Avalonia desktop libraries](https://docs.avaloniaui.net/docs/deployment/linux) `libx11-6`, `libice6`, `libsm6`, and `libfontconfig1` (Debian/Ubuntu names; other distributions ship the same libraries under their own package names).
+A normal desktop session already has the libraries Helium needs. On a minimal system, install the [Avalonia desktop libraries](https://docs.avaloniaui.net/docs/deployment/linux) `libx11-6`, `libice6`, `libsm6`, and `libfontconfig1` (Debian/Ubuntu names; other distributions ship the same libraries under their own package names).
 
 1. Extract into a directory you own:
 
@@ -59,7 +59,7 @@ If the shell fails before the window opens, check `startup-crash.log`. On Window
 
 ## What’s included
 
-Awa connects to pools and hosts, with a prompt the first time a management certificate is seen and again if that certificate changes. From there you can work with VMs, storage, networks (including VLANs and VM interfaces), the RFB console, alerts, performance graphs, and logs.
+Helium connects to pools and hosts, with a prompt the first time a management certificate is seen and again if that certificate changes. From there you can work with VMs, storage, networks (including VLANs and VM interfaces), the RFB console, alerts, performance graphs, and logs.
 
 Press **Ctrl+K** to search the inventory and star favorite hosts or VMs.
 **Health** summarizes host memory, storage usage and connection issues.
@@ -72,7 +72,7 @@ Day-to-day operations in the shell include power actions, snapshots, clone, copy
 
 The classic WinForms client remains the supported Windows client and includes RDP, HA, Active Directory, and disaster recovery. The shell now includes NIC bonding, host IP configuration, and SR-IOV provisioning; see the [platform acceptance checklist](docs/platform-acceptance.md) before using these disruptive operations on a live pool. CI publishes that client as the `drop-release` and `drop-debug` artifacts on the Test Builds workflow. Shell CI artifacts are `drop-shell-win-x64` and `drop-shell-linux-x64`.
 
-Shell and WinForms settings are separate. Installing Awa does not import an older WinForms profile.
+Shell and WinForms settings are separate. Installing Helium does not import an older WinForms profile.
 
 ## Building from source
 

@@ -6,6 +6,7 @@ import re
 import subprocess
 
 
+DEFAULT_CODENAME = "Helium"
 VERSION = re.compile(r"\d+\.\d+\.\d+\.\d+")
 
 
@@ -14,10 +15,10 @@ def git(repository, *arguments):
                           capture_output=True, text=True, encoding="utf-8").stdout.strip()
 
 
-def generate(repository, version, codename="Awa", notes_only=False):
+def generate(repository, version, codename=DEFAULT_CODENAME, notes_only=False):
     if not VERSION.fullmatch(version) or any(character in codename for character in "\r\n"):
         raise ValueError("Use a four-part version and a single-line codename")
-    codename = codename.strip() or "Awa"
+    codename = codename.strip() or DEFAULT_CODENAME
     tags = git(repository, "tag", "--merged", "HEAD", "--sort=-version:refname", "-l", "v*").splitlines()
     requested_version = tuple(map(int, version.split(".")))
     previous = next((tag for tag in tags if VERSION.fullmatch(tag[1:])
@@ -43,8 +44,9 @@ def generate(repository, version, codename="Awa", notes_only=False):
                       f"- RPM: `xcp-ng-center-shell-{version}-1.x86_64.rpm`",
                       f"- Portable Linux: `XcpNgCenter.Shell-linux-x64-{version}.tar.gz`", "",
                       "Each download has a SHA-256 sidecar. Installers keep saved connections and settings in the user profile. "
-                      "Installer-managed copies are upgraded through the installer or native package manager. "
-                      "Portable archives retain in-app installation of updates.", "",
+                      "On Windows, if the app only offers a release link, close it and run the Setup EXE once. "
+                      "For later upgrades, use Download update and Restart & install in the app. "
+                      "Use your package manager for DEB and RPM updates. Portable copies update in the app.", "",
                       "See [installation and upgrades](https://github.com/Narehood/xenadmin/blob/development/docs/desktop-installers.md) "
                       "for silent deployment, repair and removal."])
     return "\n".join(lines) + "\n"
@@ -54,7 +56,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--version", required=True)
-    parser.add_argument("--codename", default="Awa")
+    parser.add_argument("--codename", default=DEFAULT_CODENAME)
     parser.add_argument("--notes-only", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     arguments = parser.parse_args()

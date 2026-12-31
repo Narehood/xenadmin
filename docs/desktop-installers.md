@@ -95,11 +95,26 @@ dependencies and have not received the same installation coverage.
 
 ## Updates and portable copies
 
-The shell still checks for releases. An installer-managed copy directs you
-to **View release** and the matching installer or package manager. Its
-portable updater cannot overwrite package-owned files, even if the folder
-is writable or the app is elevated. The installation marker
-`XcpNgCenter.Shell.installation.json` identifies that ownership; retain it.
+Windows copies installed with Setup or MSI can upgrade from the update
+button starting with Helium. If you see only the Windows Installer notice
+in an older build, open **Releases**, close the app, and run the new Setup EXE
+once. You can upgrade directly without uninstalling the old version.
+
+For later updates, choose **Download update**, then **Restart & install**.
+The app downloads Windows Setup and the ZIP containing the update helpers.
+After administrator approval the installed app checks the release again
+and verifies both downloads in protected staging. It closes active sessions,
+runs Setup in the registered folder and reopens the app as the original user.
+If Setup requests a Windows restart, restart Windows before reopening.
+Windows Installer handles rollback during the upgrade. For a startup failure
+after Setup completes, use Windows repair.
+
+If the release lacks either verified download, you use a custom repository,
+or your account can write to a custom install folder without elevation,
+use **Releases** to get the installer. DEB and RPM copies still use the native
+package manager. Portable updates cannot overwrite package-owned files,
+even if the folder is writable or the app is elevated. Keep the installation
+marker `XcpNgCenter.Shell.installation.json` in place.
 
 Portable ZIP and tarball copies keep the existing in-app updater. Do not
 extract a portable archive over an installer-managed directory. To switch

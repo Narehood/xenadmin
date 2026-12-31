@@ -22,7 +22,7 @@
 		<FileVersion>$(Version)</FileVersion>
 		<InformationalVersion>$(Version)</InformationalVersion>
 		<!-- Release/CI builds may pass -p:Codename=<Label> for Settings → About. -->
-		<Codename Condition="'$(Codename)' == ''">Awa</Codename>
+		<Codename Condition="'$(Codename)' == ''">Helium</Codename>
 		<Lab>xcpngcenter_main</Lab>
 	</PropertyGroup>
 	<ItemGroup Condition="'$(TargetFramework)' == 'net481'">
