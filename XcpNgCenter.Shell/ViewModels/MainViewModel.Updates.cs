@@ -118,10 +118,8 @@ public partial class MainViewModel
 
     public bool CanDismissUpdate => !IsUpdateDownloading;
 
-    public bool ShowUpdateAction =>
-        _pendingUpdate != null
-        && (_preparedUpdate != null
-            || (_pendingUpdate.Asset != null && _updateInstaller.CanInstallInPlace(out _)));
+    public bool ShowUpdateAction => _pendingUpdate?.Asset != null
+        && _updateInstaller.CanInstallUpdate(_pendingUpdate, out _, out _);
 
     private void InitializeUpdateCheck()
     {
@@ -174,7 +172,8 @@ public partial class MainViewModel
         HasUpdateError = false;
         UpdateReleaseNotes = offer.ReleaseNotes;
         UpdateReleaseNotesMessage = offer.ReleaseNotesError ?? string.Empty;
-        _preparedUpdate = _updateInstaller.TryGetPreparedUpdate(offer);
+        var canInstall = _updateInstaller.CanInstallUpdate(offer, out var setup, out var reason);
+        _preparedUpdate = canInstall ? _updateInstaller.TryGetPreparedUpdate(offer) : null;
         UpdateDownloadProgress = 0;
         UpdateProgressText = string.Empty;
 
@@ -208,11 +207,15 @@ public partial class MainViewModel
             UpdateActionLabel = "Download update";
             if (offer.Asset == null)
             {
-                UpdateBannerMessage = $"{releaseMessage} No compatible automatic-install package is attached; use View release.";
+                UpdateBannerMessage = $"{releaseMessage} No compatible automatic update is attached. Open Releases for details.";
             }
-            else if (!_updateInstaller.CanInstallInPlace(out var reason))
+            else if (!canInstall)
             {
                 UpdateBannerMessage = $"{releaseMessage} {reason}";
+            }
+            else if (setup != null)
+            {
+                UpdateBannerMessage = $"{releaseMessage} Download the update here, then restart to upgrade through Windows Installer. Your saved connections and settings are kept.";
             }
             else
             {
@@ -309,7 +312,9 @@ public partial class MainViewModel
     private void ApplyPreparedUpdateState(ShellUpdateOffer offer)
     {
         UpdateBannerTitle = $"Update ready — {offer.DisplayVersion}";
-        UpdateBannerMessage = _updateInstaller.RequiresElevationForInstall
+        UpdateBannerMessage = _preparedUpdate?.UsesWindowsSetup == true
+            ? "The update is downloaded. Restart to verify it again and run Windows Setup with administrator approval."
+            : _updateInstaller.RequiresElevationForInstall
             ? "The update is downloaded. Installation will verify it again and requires Windows administrator approval."
             : "The update is downloaded. Restart to verify and install it in the current application directory.";
         UpdateDownloadProgress = 100;
@@ -322,7 +327,8 @@ public partial class MainViewModel
         if (_pendingUpdate == null || _preparedUpdate == null)
             return;
 
-        var requiresElevation = _updateInstaller.RequiresElevationForInstall;
+        var windowsSetup = _preparedUpdate.UsesWindowsSetup;
+        var requiresElevation = windowsSetup || _updateInstaller.RequiresElevationForInstall;
         var permissionMessage = requiresElevation
             ? $" Windows will show an administrator approval prompt before replacing the protected application files. Only the installer helper is elevated; {ShellBranding.ShortName} will reopen normally."
             : string.Empty;
@@ -332,7 +338,9 @@ public partial class MainViewModel
             var restart = await ShellConfirmPrompt.ConfirmAsync(new ShellConfirmRequest
             {
                 Title = $"Restart to install {_pendingUpdate.DisplayVersion}?",
-                Message = $"{ShellBranding.DisplayName} will verify the downloaded update, then close, replace the files in {_updateInstaller.InstallDirectory}, and reopen automatically. Active server sessions will be closed.{permissionMessage}",
+                Message = windowsSetup
+                    ? $"{ShellBranding.DisplayName} will verify the update, close active server sessions and run Windows Setup with administrator approval. The app will reopen unless Windows needs a restart. Saved connections and settings are kept."
+                    : $"{ShellBranding.DisplayName} will verify the downloaded update, then close, replace the files in {_updateInstaller.InstallDirectory}, and reopen automatically. Active server sessions will be closed.{permissionMessage}",
                 AcceptLabel = requiresElevation ? "Continue to approval" : "Restart & install",
                 CancelLabel = "Later"
             }).ConfigureAwait(true);
@@ -363,7 +371,17 @@ public partial class MainViewModel
             HasUpdateError = true;
             UpdateBannerTitle = "Could not start the update";
             UpdateBannerMessage = ex.Message;
-            UpdateActionLabel = "Retry restart";
+            // A damaged cached installer can have the expected length. Give the user
+            // a way to fetch clean copies if verification fails during bootstrap.
+            if (windowsSetup && _preparedUpdate != null)
+            {
+                _updateInstaller.DiscardPreparedUpdate(_preparedUpdate);
+                _preparedUpdate = null;
+                UpdateDownloadProgress = 0;
+                UpdateActionLabel = "Retry download";
+            }
+            else
+                UpdateActionLabel = "Retry restart";
             StatusMessage = $"Could not start the update: {ex.Message}";
         }
         finally

@@ -28,6 +28,7 @@ public sealed record PreparedShellUpdate(
     string ExecutableName)
 {
     public bool IsPrerelease { get; init; }
+    internal bool UsesWindowsSetup { get; init; }
 }
 
 /// <summary>
@@ -53,6 +54,7 @@ public sealed partial class ShellUpdateInstaller
     private const string FailureMarkerFileName = "update-failed.txt";
     private const string StickyUpdateErrorFileName = "last-update-error.txt";
     private const int ElevationCancelledError = 1223;
+    private const string WritableSetupMessage = "This installation is in a writable folder. Open Releases and run Windows Setup manually.";
     private const string CustomElevatedUpdateMessage = "Automatic installation with administrator privileges is available only for releases from "
         + ShellGitHubUpdateChecker.DefaultOwner + "/" + ShellGitHubUpdateChecker.DefaultRepo
         + ". Open the release page to install this custom build manually.";
@@ -72,6 +74,7 @@ public sealed partial class ShellUpdateInstaller
     private readonly Architecture _architecture;
     private readonly Func<string, bool> _directoryWritableProbe;
     private readonly Func<bool> _processElevatedProbe;
+    private readonly HttpClient _downloadClient;
     private bool? _installDirectoryWritable;
 
     public ShellUpdateInstaller()
@@ -95,7 +98,8 @@ public sealed partial class ShellUpdateInstaller
         Architecture architecture,
         string? stagingRoot = null,
         Func<string, bool>? directoryWritableProbe = null,
-        Func<bool>? processElevatedProbe = null)
+        Func<bool>? processElevatedProbe = null,
+        HttpClient? downloadClient = null)
     {
         _installDirectory = NormalizeDirectory(installDirectory);
         _currentExecutablePath = string.IsNullOrWhiteSpace(currentExecutablePath)
@@ -110,6 +114,7 @@ public sealed partial class ShellUpdateInstaller
             isWindows);
         _directoryWritableProbe = directoryWritableProbe ?? ProbeDirectoryWritable;
         _processElevatedProbe = processElevatedProbe ?? IsCurrentProcessElevated;
+        _downloadClient = downloadClient ?? Http;
     }
 
     public string InstallDirectory => _installDirectory;
@@ -146,13 +151,12 @@ public sealed partial class ShellUpdateInstaller
         return NormalizeDirectory(baseDirectory);
     }
 
-    public bool CanInstallInPlace(out string reason)
+    public bool CanInstallInPlace(out string reason) => CanInstallUpdate(null, out _, out reason);
+
+    internal bool CanInstallUpdate(ShellUpdateOffer? offer, out ShellUpdateAsset? setup, out string reason)
     {
-        if (ShellInstallation.GetUpdateInstructions(_installDirectory) is { } instructions)
-        {
-            reason = instructions;
+        if (!TrySelectInstaller(offer, out setup, out reason))
             return false;
-        }
 
         if ((!_isWindows && !_isLinux) || _architecture != Architecture.X64)
         {
@@ -175,7 +179,13 @@ public sealed partial class ShellUpdateInstaller
             return false;
         }
 
-        if (_isWindows && (RequiresElevationForInstall || _processElevatedProbe())
+        if (setup != null && !CanStartWindowsSetup())
+        {
+            reason = WritableSetupMessage;
+            return false;
+        }
+
+        if (_isWindows && (setup != null || RequiresElevationForInstall || _processElevatedProbe())
             && !ShellGitHubUpdateChecker.IsDefaultRepositoryConfigured)
         {
             reason = CustomElevatedUpdateMessage;
@@ -271,7 +281,7 @@ public sealed partial class ShellUpdateInstaller
 
     public PreparedShellUpdate? TryGetPreparedUpdate(ShellUpdateOffer offer)
     {
-        if (ShellInstallation.GetUpdateInstructions(_installDirectory) != null)
+        if (!TrySelectInstaller(offer, out var setup, out _))
             return null;
         try
         {
@@ -286,6 +296,7 @@ public sealed partial class ShellUpdateInstaller
                 || !PathEquals(manifest.InstallDirectory, _installDirectory)
                 || !string.Equals(manifest.ExecutableName, expectedExecutableName, StringComparison.Ordinal)
                 || offer.Asset == null
+                || !string.Equals(manifest.SetupDigest, setup?.Digest, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(manifest.AssetName, offer.Asset.Name, StringComparison.Ordinal)
                 || !string.Equals(manifest.Digest, offer.Asset.Digest, StringComparison.OrdinalIgnoreCase))
             {
@@ -297,9 +308,11 @@ public sealed partial class ShellUpdateInstaller
             var archive = ArchivePath.GetSafeExtractPath(updateRoot, manifest.AssetName);
             if (!File.Exists(archive) || new FileInfo(archive).Length != offer.Asset.Size)
                 return null;
+            if (setup != null && new FileInfo(Path.Combine(updateRoot, setup.Name)).Length != setup.Size)
+                return null;
             return new PreparedShellUpdate(version, updateRoot,
                 Path.Combine(updateRoot, PayloadDirectoryName), manifest.ExecutableName)
-                { IsPrerelease = offer.IsPrerelease };
+                { IsPrerelease = offer.IsPrerelease, UsesWindowsSetup = setup != null };
         }
         catch
         {
@@ -315,13 +328,14 @@ public sealed partial class ShellUpdateInstaller
         ArgumentNullException.ThrowIfNull(offer);
         if (offer.Asset == null)
             throw new InvalidOperationException("This release does not include a compatible update package.");
-        if (!CanInstallInPlace(out var reason))
+        if (!CanInstallUpdate(offer, out var setup, out var reason))
             throw new InvalidOperationException(reason);
 
+        var total = checked(offer.Asset.Size + (setup?.Size ?? 0));
         var alreadyPrepared = TryGetPreparedUpdate(offer);
         if (alreadyPrepared != null)
         {
-            progress?.Report(new ShellUpdateProgress(offer.Asset.Size, offer.Asset.Size, "Downloaded package ready for installation verification."));
+            progress?.Report(new ShellUpdateProgress(total, total, "Downloaded package ready for installation verification."));
             return alreadyPrepared;
         }
 
@@ -329,30 +343,22 @@ public sealed partial class ShellUpdateInstaller
         var updateRoot = GetUpdateRoot(offer.Version);
         ResetUpdateRoot(updateRoot);
 
-        var archiveName = Path.GetFileName(offer.Asset.Name);
-        if (!string.Equals(archiveName, offer.Asset.Name, StringComparison.Ordinal))
-            throw new InvalidDataException("The update asset name is not safe.");
-
-        var partialPath = Path.Combine(updateRoot, archiveName + ".download");
-        var archivePath = Path.Combine(updateRoot, archiveName);
         var payloadDirectory = Path.Combine(updateRoot, PayloadDirectoryName);
 
         try
         {
-            await DownloadAsync(offer.Asset, partialPath, progress, cancellationToken).ConfigureAwait(false);
-            File.Move(partialPath, archivePath, overwrite: true);
-
-            progress?.Report(new ShellUpdateProgress(offer.Asset.Size, offer.Asset.Size, "Verifying download…"));
-            await VerifyDownloadedAssetAsync(archivePath, offer.Asset, cancellationToken).ConfigureAwait(false);
+            var archivePath = await DownloadAsync(offer.Asset, updateRoot, 0, total, progress, cancellationToken).ConfigureAwait(false);
+            if (setup != null)
+                await DownloadAsync(setup, updateRoot, offer.Asset.Size, total, progress, cancellationToken).ConfigureAwait(false);
 
             Directory.CreateDirectory(payloadDirectory);
-            progress?.Report(new ShellUpdateProgress(offer.Asset.Size, offer.Asset.Size, "Preparing update…"));
+            progress?.Report(new ShellUpdateProgress(total, total, "Preparing update…"));
             await ExtractArchiveAsync(archivePath, payloadDirectory, cancellationToken).ConfigureAwait(false);
 
             var executableName = GetExecutableName(_isWindows);
             NormalizePortablePackageLayout(payloadDirectory, executableName);
             ValidatePayload(payloadDirectory, executableName, offer.Version);
-            // Retain the authenticated archive, not executable code in the writable cache.
+            // Retain only the downloads. The installed bootstrap will verify fresh private copies.
             TryDeleteDirectory(payloadDirectory);
 
             var manifest = new PreparedManifest
@@ -362,15 +368,16 @@ public sealed partial class ShellUpdateInstaller
                 Prerelease = offer.IsPrerelease,
                 AssetName = offer.Asset.Name,
                 Digest = offer.Asset.Digest ?? string.Empty,
+                SetupDigest = setup?.Digest,
                 ExecutableName = executableName,
                 InstallDirectory = _installDirectory,
                 PreparedAt = DateTimeOffset.UtcNow
             };
             WriteManifest(updateRoot, manifest);
 
-            progress?.Report(new ShellUpdateProgress(offer.Asset.Size, offer.Asset.Size, "Ready to restart."));
+            progress?.Report(new ShellUpdateProgress(total, total, "Ready to restart."));
             return new PreparedShellUpdate(offer.Version, updateRoot, payloadDirectory, executableName)
-                { IsPrerelease = offer.IsPrerelease };
+                { IsPrerelease = offer.IsPrerelease, UsesWindowsSetup = setup != null };
         }
         catch
         {
@@ -390,7 +397,13 @@ public sealed partial class ShellUpdateInstaller
     public async Task StartApplyHelperAsync(PreparedShellUpdate update)
     {
         ArgumentNullException.ThrowIfNull(update);
-        ShellInstallation.EnsurePortable(_installDirectory);
+        if (update.UsesWindowsSetup)
+        {
+            if (!CanStartWindowsSetup()) throw new InvalidOperationException(WritableSetupMessage);
+            EnsureWindowsInstallation(_installDirectory, ShellVersionInfo.Current);
+        }
+        else
+            ShellInstallation.EnsurePortable(_installDirectory);
         var expectedRoot = GetUpdateRoot(update.Version);
         if (!PathEquals(update.UpdateRoot, expectedRoot)
             || !string.Equals(update.ExecutableName, GetExecutableName(_isWindows), StringComparison.Ordinal))
@@ -406,7 +419,8 @@ public sealed partial class ShellUpdateInstaller
         try
         {
             var startInfo = CreateBootstrapStartInfo(_currentExecutablePath, _installDirectory,
-                update.UpdateRoot, launchRoot, update.Version, Environment.ProcessId, requiresElevation, update.IsPrerelease);
+                update.UpdateRoot, launchRoot, update.Version, Environment.ProcessId, requiresElevation, update.IsPrerelease,
+                update.UsesWindowsSetup);
             // Launch only installed code across UAC. The bootstrap authenticates and
             // stages the new helper before the original user's broker may execute it.
             using var bootstrap = await Task.Run(() => Process.Start(startInfo)
@@ -572,6 +586,12 @@ public sealed partial class ShellUpdateInstaller
             {
                 throw new InvalidDataException("The update completion result has an unexpected version.");
             }
+            if (result.RestartWindows)
+            {
+                reportProgress?.Invoke($"Windows Setup finished. Restart Windows before opening {ShellBranding.ShortName}.");
+                exitCode = 1;
+                return true;
+            }
             var executable = Path.Combine(installDirectory, GetExecutableName(OperatingSystem.IsWindows()));
             reportProgress?.Invoke(string.IsNullOrWhiteSpace(result.ErrorMessage)
                 ? $"Reopening {ShellBranding.ShortName}…" : result.ErrorMessage);
@@ -586,6 +606,15 @@ public sealed partial class ShellUpdateInstaller
             if (result.ErrorMessage != null)
             {
                 exitCode = 1;
+                return true;
+            }
+
+            if (manifest.SetupDigest != null)
+            {
+                // A successful MSI transaction cannot be undone by copying files back.
+                if (!started)
+                    reportProgress?.Invoke("Windows Setup finished but the app did not open. Try opening it from Start or repair it in Windows Settings.");
+                exitCode = started ? 0 : 1;
                 return true;
             }
 
@@ -799,14 +828,20 @@ public sealed partial class ShellUpdateInstaller
         throw new InvalidDataException("The update package format is not supported.");
     }
 
-    private static async Task DownloadAsync(
+    private async Task<string> DownloadAsync(
         ShellUpdateAsset asset,
-        string destinationPath,
+        string updateRoot,
+        long offset,
+        long total,
         IProgress<ShellUpdateProgress>? progress,
         CancellationToken cancellationToken)
     {
+        if (!string.Equals(Path.GetFileName(asset.Name), asset.Name, StringComparison.Ordinal))
+            throw new InvalidDataException("The update asset name is not safe.");
+        var destinationPath = ArchivePath.GetSafeExtractPath(updateRoot, asset.Name);
+        var partialPath = destinationPath + ".download";
         using var request = new HttpRequestMessage(HttpMethod.Get, asset.DownloadUrl);
-        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+        using var response = await _downloadClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
             .ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
 
@@ -814,29 +849,32 @@ public sealed partial class ShellUpdateInstaller
         if (responseLength > 0 && asset.Size > 0 && responseLength != asset.Size)
             throw new InvalidDataException("The release server reported an unexpected update size.");
 
-        var total = asset.Size > 0 ? asset.Size : responseLength;
         await using var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        await using var destination = new FileStream(
-            destinationPath,
+        await using (var destination = new FileStream(
+            partialPath,
             FileMode.CreateNew,
             FileAccess.Write,
             FileShare.None,
             128 * 1024,
-            FileOptions.Asynchronous | FileOptions.SequentialScan);
-
-        var buffer = new byte[128 * 1024];
-        long received = 0;
-        while (true)
+            FileOptions.Asynchronous | FileOptions.SequentialScan))
         {
-            var read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-            if (read == 0)
-                break;
-            await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-            received += read;
-            progress?.Report(new ShellUpdateProgress(received, total, "Downloading update…"));
+            var buffer = new byte[128 * 1024];
+            long received = 0;
+            int read;
+            while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) != 0)
+            {
+                received += read;
+                if (received > asset.Size)
+                    throw new InvalidDataException("The update download exceeded the published size.");
+                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                progress?.Report(new ShellUpdateProgress(offset + received, total, "Downloading update…"));
+            }
         }
 
-        await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
+        progress?.Report(new ShellUpdateProgress(offset + asset.Size, total, "Verifying download…"));
+        await VerifyDownloadedAssetAsync(partialPath, asset, cancellationToken).ConfigureAwait(false);
+        File.Move(partialPath, destinationPath, overwrite: true);
+        return destinationPath;
     }
 
     private static async Task ExtractZipAsync(
@@ -942,6 +980,7 @@ public sealed partial class ShellUpdateInstaller
 
         string? errorMessage = null;
         Action? rollback = null;
+        var restartWindows = false;
         try
         {
             // A failed broker launch must not leave an installer armed to run when
@@ -951,7 +990,10 @@ public sealed partial class ShellUpdateInstaller
             WaitForProcessExit(waitPid);
             if (!Version.TryParse(manifest.Version, out var expectedVersion))
                 throw new InvalidDataException("The prepared update version is invalid.");
-            rollback = ApplyPayload(payloadDirectory, installDirectory, Path.Combine(updateRoot, "backup"), expectedVersion);
+            if (manifest.SetupDigest != null)
+                restartWindows = ApplyWindowsSetup(installDirectory, updateRoot, expectedVersion);
+            else
+                rollback = ApplyPayload(payloadDirectory, installDirectory, Path.Combine(updateRoot, "backup"), expectedVersion);
             ClearStickyUpdateError();
         }
         catch (Exception ex)
@@ -967,13 +1009,18 @@ public sealed partial class ShellUpdateInstaller
         var installedExecutable = Path.Combine(installDirectory, manifest.ExecutableName);
         if (deferRestart)
         {
-            if (!TryWriteUpdateResult(updateRoot, manifest.Version, errorMessage))
+            if (!TryWriteUpdateResult(updateRoot, manifest.Version, errorMessage, restartWindows: restartWindows))
             {
                 rollback?.Invoke();
                 return 1;
             }
             if (errorMessage != null)
                 return 1;
+            if (manifest.SetupDigest != null)
+            {
+                if (!restartWindows) TryStartProtectedCleanup(installDirectory, updateRoot);
+                return 0;
+            }
 
             var decision = GetBrokerAcknowledgementPath(manifest.CacheRoot, updateRoot);
             var outcome = WaitForRestartDecision(decision, TimeSpan.FromMinutes(2));
@@ -1002,8 +1049,7 @@ public sealed partial class ShellUpdateInstaller
             }
 
             TryWriteAllText(Path.Combine(updateRoot, CommitMarker), "ready");
-            try { StartProtectedCleanup(installDirectory, updateRoot); }
-            catch (Exception ex) { Trace.WriteLine($"Could not schedule update staging cleanup: {ex}"); }
+            TryStartProtectedCleanup(installDirectory, updateRoot);
             return 0;
         }
 
@@ -1203,7 +1249,8 @@ public sealed partial class ShellUpdateInstaller
         throw new TimeoutException("The elevated update helper did not report completion in time.");
     }
 
-    private static bool TryWriteUpdateResult(string updateRoot, string version, string? errorMessage, string file = UpdateResultFileName)
+    private static bool TryWriteUpdateResult(string updateRoot, string version, string? errorMessage,
+        string file = UpdateResultFileName, bool restartWindows = false)
     {
         try
         {
@@ -1212,6 +1259,7 @@ public sealed partial class ShellUpdateInstaller
             File.WriteAllText(temporary, JsonSerializer.Serialize(new UpdateResult
             {
                 Version = version,
+                RestartWindows = restartWindows,
                 ErrorMessage = errorMessage
             }, JsonOptions));
             File.Move(temporary, path, overwrite: true);
@@ -1637,6 +1685,9 @@ public sealed partial class ShellUpdateInstaller
 
         [JsonPropertyName("errorMessage")]
         public string? ErrorMessage { get; set; }
+
+        [JsonPropertyName("restartWindows")]
+        public bool RestartWindows { get; set; }
     }
 
     private sealed class PreparedManifest
@@ -1654,6 +1705,9 @@ public sealed partial class ShellUpdateInstaller
 
         [JsonPropertyName("digest")]
         public string Digest { get; set; } = string.Empty;
+
+        [JsonPropertyName("setupDigest")]
+        public string? SetupDigest { get; set; }
 
         [JsonPropertyName("cacheRoot")]
         public string? CacheRoot { get; set; }

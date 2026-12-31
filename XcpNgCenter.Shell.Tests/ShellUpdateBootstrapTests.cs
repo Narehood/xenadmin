@@ -38,6 +38,30 @@ public sealed class ShellUpdateBootstrapTests
     }
 
     [Fact]
+    public async Task SetupIsReverifiedInPrivateStagingBeforeAnyHelperCanLaunch()
+    {
+        using var fixture = new Fixture();
+        var archive = fixture.CreateArchive();
+        var name = ShellGitHubUpdateChecker.WindowsSetupName(fixture.Version);
+        var bytes = "authenticated setup"u8.ToArray();
+        var setup = new ShellUpdateAsset(name, "https://github.com/example/setup", bytes.Length,
+            "sha256:" + Convert.ToHexString(SHA256.HashData(bytes)));
+        var source = Path.Combine(fixture.Cache, name);
+        File.WriteAllBytes(source, bytes);
+        Task Prepare() => ShellUpdateInstaller.PrepareLaunchPayloadAsync(fixture.Cache, fixture.Launch,
+            fixture.Install, fixture.Version, archive, TestContext.Current.CancellationToken, setup);
+        await Prepare();
+        bytes[0] ^= 1;
+        File.WriteAllBytes(source, bytes);
+        Assert.Equal("authenticated setup", File.ReadAllText(Path.Combine(fixture.Launch, name)));
+        ShellUpdateInstaller.RemoveUnlaunchedPayload(fixture.Launch);
+        await Assert.ThrowsAsync<InvalidDataException>(Prepare);
+        Assert.False(Directory.Exists(Path.Combine(fixture.Launch, "payload")));
+        Assert.False(File.Exists(Path.Combine(fixture.Launch, "update.json")));
+        Assert.Empty(Directory.GetFileSystemEntries(fixture.Install));
+    }
+
+    [Fact]
     public async Task ChangedArchiveIsRejectedBeforeExtractionOrInstallation()
     {
         using var fixture = new Fixture();

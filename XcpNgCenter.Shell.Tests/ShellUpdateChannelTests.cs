@@ -66,6 +66,7 @@ public sealed class ShellUpdateChannelTests : IDisposable
         Assert.Equal(ShellUpdateCheckStatus.Available, result.Status);
         Assert.Equal(NewVersion(3), result.Offer!.Version);
         Assert.True(result.Offer.IsPrerelease);
+        Assert.Equal(OperatingSystem.IsWindows(), result.Offer.WindowsSetup != null);
         Assert.EndsWith(" (beta)", result.Offer.DisplayVersion);
         Assert.Equal(new[] { NewVersion(3), NewVersion(2), NewVersion(1) }, result.Offer.ReleaseNotes.Select(n => n.Version));
         Assert.EndsWith(" (beta)", result.Offer.ReleaseNotes[0].Heading);
@@ -144,9 +145,17 @@ public sealed class ShellUpdateChannelTests : IDisposable
             return JsonSerializer.Serialize(Release(NewVersion(), beta, draft, wrongTag ? "v1.1.1.1" : null));
         });
         using var http = new HttpClient(handler);
-        var authenticate = ShellGitHubUpdateChecker.AuthenticatePublishedAssetAsync(NewVersion(), "Narehood", "xenadmin",
+        var authenticate = ShellGitHubUpdateChecker.AuthenticatePublishedAssetsAsync(NewVersion(), "Narehood", "xenadmin",
             http, allowBeta, CancellationToken.None);
-        if (accepted) Assert.StartsWith("sha256:", (await authenticate).Digest);
+        if (accepted)
+        {
+            var (archive, setup) = await authenticate;
+            Assert.StartsWith("sha256:", archive.Digest);
+            if (OperatingSystem.IsWindows())
+                Assert.Equal($"XcpNgCenter.Shell-Setup-win-x64-{NewVersion()}.exe", setup?.Name);
+            else
+                Assert.Null(setup);
+        }
         else await Assert.ThrowsAsync<InvalidDataException>(() => authenticate);
     }
 
@@ -233,10 +242,11 @@ public sealed class ShellUpdateChannelTests : IDisposable
     {
         var name = OperatingSystem.IsWindows() ? $"XcpNgCenter.Shell-win-x64-{version}.zip"
             : $"XcpNgCenter.Shell-linux-x64-{version}.tar.gz";
+        var names = new[] { name, $"XcpNgCenter.Shell-Setup-win-x64-{version}.exe" };
         return new { tag_name = tag ?? "v" + version, prerelease = beta, draft, body = "Release notes",
-            assets = new[] { new { name, state = "uploaded", size = 100,
-                browser_download_url = $"https://github.com/Narehood/xenadmin/releases/download/v{version}/{name}",
-                digest = "sha256:" + new string('a', 64) } } };
+            assets = names.Select(file => new { name = file, state = "uploaded", size = 100,
+                browser_download_url = $"https://github.com/Narehood/xenadmin/releases/download/v{version}/{file}",
+                digest = "sha256:" + new string('a', 64) }) };
     }
 
     private sealed class Handler(Func<string, string> respond) : HttpMessageHandler

@@ -17,10 +17,12 @@ public sealed partial class ShellUpdateInstaller
     private const string BootstrapErrorFile = "bootstrap-error.txt";
 
     private const string AllowBetaReleaseArgument = "--allow-beta-release";
+    private const string WindowsSetupArgument = "--windows-setup";
 
     internal static ProcessStartInfo CreateBootstrapStartInfo(
         string installedExecutable, string installDirectory, string cacheRoot,
-        string launchRoot, Version version, int parentPid, bool elevate, bool allowPrerelease = false)
+        string launchRoot, Version version, int parentPid, bool elevate, bool allowPrerelease = false,
+        bool useWindowsSetup = false)
     {
         if (!PathEquals(installedExecutable, Path.Combine(installDirectory, GetExecutableName(OperatingSystem.IsWindows()))))
             throw new InvalidDataException("Update elevation must start from the installed executable.");
@@ -37,6 +39,7 @@ public sealed partial class ShellUpdateInstaller
                      LaunchRootArgument, launchRoot, VersionArgument, version.ToString(4) })
             info.ArgumentList.Add(value);
         if (allowPrerelease) info.ArgumentList.Add(AllowBetaReleaseArgument);
+        if (useWindowsSetup) info.ArgumentList.Add(WindowsSetupArgument);
         return info;
     }
 
@@ -176,14 +179,26 @@ public sealed partial class ShellUpdateInstaller
             launchRoot = NormalizeDirectory(GetArgumentValue(args, LaunchRootArgument)
                 ?? throw new InvalidDataException("Missing helper launch directory."));
             var elevated = OperatingSystem.IsWindows() && IsCurrentProcessElevated();
+            var useWindowsSetup = args.Contains(WindowsSetupArgument, StringComparer.Ordinal);
+            if (useWindowsSetup)
+            {
+                if (!elevated) throw new InvalidOperationException("Windows Setup requires administrator approval.");
+                EnsureWindowsInstallation(install, ShellVersionInfo.Current);
+            }
+            else
+                ShellInstallation.EnsurePortable(install);
             CreateLaunchDirectory(install, launchRoot, elevated);
             ownsLaunchRoot = true;
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
             // Carry the user's beta choice explicitly across UAC; do not read a different
             // administrator's preferences or take publisher/digest data from the writable cache.
             var allowBeta = args.Contains(AllowBetaReleaseArgument, StringComparer.Ordinal);
-            var asset = ShellGitHubUpdateChecker.GetPublishedAssetAsync(version, elevated, timeout.Token, allowBeta).GetAwaiter().GetResult();
-            PrepareLaunchPayloadAsync(cacheRoot, launchRoot, install, version, asset, timeout.Token).GetAwaiter().GetResult();
+            var (archive, setup) = ShellGitHubUpdateChecker.GetPublishedAssetsAsync(version, elevated, timeout.Token, allowBeta)
+                .GetAwaiter().GetResult();
+            if (useWindowsSetup && setup == null)
+                throw new InvalidDataException("This release has no authenticated Windows Setup package.");
+            PrepareLaunchPayloadAsync(cacheRoot, launchRoot, install, version, archive, timeout.Token,
+                useWindowsSetup ? setup : null).GetAwaiter().GetResult();
             var info = new ProcessStartInfo
             {
                 FileName = Path.Combine(launchRoot, PayloadDirectoryName, GetExecutableName(OperatingSystem.IsWindows())),
@@ -233,8 +248,8 @@ public sealed partial class ShellUpdateInstaller
         }
     }
 
-    internal static async Task PrepareLaunchPayloadAsync(string cacheRoot, string launchRoot,
-        string installDirectory, Version version, ShellUpdateAsset authenticatedAsset, CancellationToken cancellationToken)
+    private static async Task<string> CopyVerifiedAssetAsync(string cacheRoot, string launchRoot,
+        ShellUpdateAsset authenticatedAsset, CancellationToken cancellationToken)
     {
         // Only the independently fetched release supplies the name, size, and digest.
         // Copy first, then verify the private copy; never extract or execute cached code.
@@ -257,6 +272,20 @@ public sealed partial class ShellUpdateInstaller
             }
         }
         await VerifyDownloadedAssetAsync(archivePath, authenticatedAsset, cancellationToken).ConfigureAwait(false);
+        return archivePath;
+    }
+
+    internal static async Task PrepareLaunchPayloadAsync(string cacheRoot, string launchRoot,
+        string installDirectory, Version version, ShellUpdateAsset authenticatedAsset, CancellationToken cancellationToken,
+        ShellUpdateAsset? setup = null)
+    {
+        var archivePath = await CopyVerifiedAssetAsync(cacheRoot, launchRoot, authenticatedAsset, cancellationToken).ConfigureAwait(false);
+        if (setup != null)
+        {
+            if (!string.Equals(setup.Name, ShellGitHubUpdateChecker.WindowsSetupName(version), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Windows Setup does not match the requested release.");
+            await CopyVerifiedAssetAsync(cacheRoot, launchRoot, setup, cancellationToken).ConfigureAwait(false);
+        }
         var payload = Path.Combine(launchRoot, PayloadDirectoryName);
         Directory.CreateDirectory(payload);
         await ExtractArchiveAsync(archivePath, payload, cancellationToken).ConfigureAwait(false);
@@ -267,6 +296,7 @@ public sealed partial class ShellUpdateInstaller
         {
             Version = version.ToString(4), TagName = "v" + version.ToString(4),
             AssetName = authenticatedAsset.Name, Digest = authenticatedAsset.Digest!,
+            SetupDigest = setup?.Digest,
             ExecutableName = executable, InstallDirectory = installDirectory,
             PreparedAt = DateTimeOffset.UtcNow, CacheRoot = cacheRoot
         });
@@ -348,7 +378,7 @@ public sealed partial class ShellUpdateInstaller
         throw new TimeoutException("The restart broker was not started; the installation has not been changed.");
     }
 
-    private static void StartProtectedCleanup(string installDirectory, string launchRoot)
+    private static void TryStartProtectedCleanup(string installDirectory, string launchRoot)
     {
         if (!IsProtectedLaunchPath(launchRoot) || !IsCurrentProcessElevated()) return;
         var info = new ProcessStartInfo
@@ -358,7 +388,8 @@ public sealed partial class ShellUpdateInstaller
         };
         foreach (var arg in new[] { ProtectedCleanupArgument, launchRoot, WaitPidArgument, Environment.ProcessId.ToString() })
             info.ArgumentList.Add(arg);
-        using var process = Process.Start(info);
+        try { using var process = Process.Start(info); }
+        catch (Exception ex) { Trace.WriteLine($"Could not schedule update staging cleanup: {ex}"); }
     }
 
     public static bool TryRunProtectedCleanupMode(string[] args, out int exitCode)

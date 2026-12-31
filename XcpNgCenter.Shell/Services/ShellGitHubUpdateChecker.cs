@@ -23,6 +23,7 @@ public sealed record ShellUpdateOffer(
     DateTimeOffset? PublishedAt,
     ShellUpdateAsset? Asset)
 {
+    internal ShellUpdateAsset? WindowsSetup { get; init; }
     public bool IsPrerelease { get; init; }
     public string DisplayVersion => Version.ToString(4) + (IsPrerelease ? " (beta)" : string.Empty);
     public IReadOnlyList<ShellReleaseNotes> ReleaseNotes { get; init; } = [];
@@ -140,20 +141,9 @@ public sealed class ShellGitHubUpdateChecker
             var url = string.IsNullOrWhiteSpace(release.HtmlUrl) ? ReleasesPageUrl : release.HtmlUrl!;
             var title = string.IsNullOrWhiteSpace(release.Name) ? (release.TagName ?? remote.ToString(4)) : release.Name!;
             var tag = release.TagName ?? remote.ToString(4);
-            var asset = SelectPlatformAsset(
-                release.Assets?
-                    .Where(static item => string.Equals(item.State, "uploaded", StringComparison.OrdinalIgnoreCase))
-                    .Select(static item => new ShellUpdateAsset(
-                        item.Name ?? string.Empty,
-                        item.DownloadUrl ?? string.Empty,
-                        item.Size,
-                        item.Digest)) ?? [],
-                remote,
-                OperatingSystem.IsWindows(),
-                OperatingSystem.IsLinux(),
-                RuntimeInformation.ProcessArchitecture);
-            var offer = new ShellUpdateOffer(remote, tag, title, url, release.PublishedAt, asset)
-                { IsPrerelease = release.Prerelease };
+            var (archive, setup) = SelectAssets(release, remote);
+            var offer = new ShellUpdateOffer(remote, tag, title, url, release.PublishedAt, archive)
+                { IsPrerelease = release.Prerelease, WindowsSetup = setup };
             try
             {
                 var notes = BuildReleaseNotes(catalog ?? await FetchReleaseCatalogAsync(cancellationToken).ConfigureAwait(false),
@@ -237,7 +227,7 @@ public sealed class ShellGitHubUpdateChecker
         return notes.Values.OrderByDescending(note => note.Version).ToArray();
     }
 
-    internal static async Task<ShellUpdateAsset> GetPublishedAssetAsync(
+    internal static async Task<(ShellUpdateAsset Archive, ShellUpdateAsset? WindowsSetup)> GetPublishedAssetsAsync(
         Version version, bool useDefaultRepository, CancellationToken cancellationToken, bool allowPrerelease = false)
     {
         var owner = DefaultOwner;
@@ -246,12 +236,12 @@ public sealed class ShellGitHubUpdateChecker
         // metadata or an environment override inherited from an unelevated process.
         if (!useDefaultRepository)
             ResolveRepo(null, null, out owner, out repo);
-        return await AuthenticatePublishedAssetAsync(version, owner, repo,
+        return await AuthenticatePublishedAssetsAsync(version, owner, repo,
             useDefaultRepository && OperatingSystem.IsWindows() ? MachineTrustHttp.Value : Http,
             allowPrerelease, cancellationToken).ConfigureAwait(false);
     }
 
-    internal static async Task<ShellUpdateAsset> AuthenticatePublishedAssetAsync(Version version, string owner,
+    internal static async Task<(ShellUpdateAsset Archive, ShellUpdateAsset? WindowsSetup)> AuthenticatePublishedAssetsAsync(Version version, string owner,
         string repo, HttpClient client, bool allowPrerelease, CancellationToken cancellationToken)
     {
         var tag = "v" + version.ToString(4);
@@ -261,12 +251,23 @@ public sealed class ShellGitHubUpdateChecker
         if (release == null || release.Draft || release.Prerelease && !allowPrerelease
             || !string.Equals(release.TagName, tag, StringComparison.Ordinal))
             throw new InvalidDataException("The requested update is not a published release allowed by the selected channel.");
-        return SelectPlatformAsset(
-            release.Assets?.Where(a => a.State == "uploaded").Select(a =>
-                new ShellUpdateAsset(a.Name ?? string.Empty, a.DownloadUrl ?? string.Empty, a.Size, a.Digest)) ?? [],
-            version, OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), RuntimeInformation.ProcessArchitecture)
-            ?? throw new InvalidDataException("The published release has no authenticated package for this platform.");
+        var (archive, setup) = SelectAssets(release, version);
+        if (archive == null)
+            throw new InvalidDataException("The published release has no authenticated package for this platform.");
+        return (archive, setup);
     }
+
+    private static (ShellUpdateAsset? Archive, ShellUpdateAsset? WindowsSetup) SelectAssets(GitHubRelease release, Version version)
+    {
+        var assets = release.Assets?.Where(a => a.State == "uploaded").Select(a =>
+            new ShellUpdateAsset(a.Name ?? string.Empty, a.DownloadUrl ?? string.Empty, a.Size, a.Digest)).ToArray() ?? [];
+        var windows = OperatingSystem.IsWindows();
+        var archive = SelectPlatformAsset(assets, version, windows, OperatingSystem.IsLinux(), RuntimeInformation.ProcessArchitecture);
+        // Always take both packages from the same release, including on the fresh check after UAC.
+        return (archive, windows && archive != null ? SelectAsset(assets, WindowsSetupName(version)) : null);
+    }
+
+    internal static string WindowsSetupName(Version version) => $"XcpNgCenter.Shell-Setup-win-x64-{version.ToString(4)}.exe";
 
     private static bool TryCanonicalVersion(string? tag, out Version version) =>
         ShellVersionInfo.TryParse(tag, out version) && string.Equals(tag, "v" + version.ToString(4), StringComparison.Ordinal);
@@ -286,10 +287,11 @@ public sealed class ShellGitHubUpdateChecker
             : isLinux
                 ? $"XcpNgCenter.Shell-linux-x64-{version.ToString(4)}.tar.gz"
                 : null;
-        if (expectedName == null)
-            return null;
+        return expectedName == null ? null : SelectAsset(assets, expectedName);
+    }
 
-        return assets.FirstOrDefault(asset =>
+    internal static ShellUpdateAsset? SelectAsset(IEnumerable<ShellUpdateAsset> assets, string expectedName) =>
+        assets.FirstOrDefault(asset =>
             string.Equals(asset.Name, expectedName, StringComparison.OrdinalIgnoreCase)
             && asset.Size > 0
             && IsSha256Digest(asset.Digest)
@@ -297,7 +299,6 @@ public sealed class ShellGitHubUpdateChecker
             && uri.Scheme == Uri.UriSchemeHttps
             && (string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase)
                 || uri.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase)));
-    }
 
     private static bool IsSha256Digest(string? digest)
     {
